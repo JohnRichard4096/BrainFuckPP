@@ -1,7 +1,7 @@
 [package]
 name = "bfpp"
 version = "1.0.0"
-edition = "2021"
+edition = "2024"
 rust-version = "1.93"
 description = "bf++ — a superset of Brainfuck: compiler, bytecode container, VM and debugger"
 license = "MIT"

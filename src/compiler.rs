@@ -10,8 +10,8 @@
 //! its meaning no matter where it is pasted. The four bridge instructions
 //! `@ * : !` are the only place the axes meet.
 
-use crate::bytecode::{self, Opcode};
 use crate::Error;
+use crate::bytecode::{self, Opcode};
 
 /// Compile Brainfuck source into bytecode.
 ///
@@ -182,12 +182,10 @@ impl Compiler {
             family: pending_family,
             delta: pending_delta,
         } = &mut self.pending
-        {
-            if *pending_family == family {
+            && *pending_family == family {
                 *pending_delta += delta;
                 return;
             }
-        }
 
         self.flush();
         self.pending = Pending::Run { family, delta };

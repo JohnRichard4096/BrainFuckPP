@@ -7,12 +7,12 @@
 
 use std::io::Cursor;
 
+use crate::Error;
 use crate::bytecode;
 use crate::fault::Fault;
 use crate::format;
 use crate::tape::Tape;
 use crate::vm::{Config, StepOutcome, Vm};
-use crate::Error;
 
 /// A breakpoint set on a bytecode offset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,12 +295,11 @@ impl Debugger {
 
             let pc = self.vm.pc();
 
-            if let Some(target) = self.temp_break {
-                if pc == target {
+            if let Some(target) = self.temp_break
+                && pc == target {
                     self.temp_break = None;
                     return Ok(());
                 }
-            }
 
             if let Some(bp) = self.breakpoint_at(pc) {
                 let msg = format!("Breakpoint {} at {:#06x}\n", bp.id, bp.addr);

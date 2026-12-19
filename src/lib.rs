@@ -28,13 +28,13 @@ pub mod format;
 pub mod tape;
 pub mod vm;
 
-pub use bytecode::{decode_at, disassemble, loop_frames_at, scan_loops, verify, Opcode};
+pub use bytecode::{Opcode, decode_at, disassemble, loop_frames_at, scan_loops, verify};
 pub use compiler::{compile, compile_with_spans};
 pub use debugger::{Breakpoint, DebugInfo, Debugger};
 pub use fault::Fault;
-pub use format::{decode, encode, FormatError, Header};
+pub use format::{FormatError, Header, decode, encode};
 pub use tape::Tape;
-pub use vm::{run_source, Config, StepOutcome, Vm};
+pub use vm::{Config, StepOutcome, Vm, run_source};
 
 use std::fmt;
 use std::io;

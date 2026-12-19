@@ -227,14 +227,13 @@ pub fn scan_loops(code: &[u8]) -> Vec<(usize, usize)> {
         let Some((op, operand, next)) = decode_at(code, pc) else {
             break;
         };
-        if op == Opcode::Jz {
-            if let Some(exit) = operand {
+        if op == Opcode::Jz
+            && let Some(exit) = operand {
                 let exit = exit as usize;
                 if exit >= OPERAND_INSTR_SIZE {
                     ranges.push((pc + OPERAND_INSTR_SIZE, exit - OPERAND_INSTR_SIZE));
                 }
             }
-        }
         pc = next;
     }
     ranges

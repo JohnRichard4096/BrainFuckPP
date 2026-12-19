@@ -8,10 +8,10 @@
 
 use std::io::{self, Read, Write};
 
+use crate::Error;
 use crate::bytecode::{self, Opcode};
 use crate::fault::Fault;
 use crate::tape::Tape;
-use crate::Error;
 
 /// How many orthogonal registers the machine has.
 pub const REGISTER_COUNT: u8 = 4;
@@ -136,11 +136,10 @@ impl Vm {
         input: &mut R,
         output: &mut W,
     ) -> Result<StepOutcome, Fault> {
-        if let Some(limit) = self.config.max_steps {
-            if self.steps >= limit {
+        if let Some(limit) = self.config.max_steps
+            && self.steps >= limit {
                 return Err(self.fault(Error::StepLimitExceeded(limit)));
             }
-        }
         self.steps += 1;
 
         let byte = match self.code.get(self.pc) {

@@ -4,7 +4,7 @@
 //! cargo run --example embed_ffi
 //! ```
 
-use std::ffi::{c_char, CStr};
+use std::ffi::{CStr, c_char};
 use std::ptr;
 
 use bfpp::ffi::*;

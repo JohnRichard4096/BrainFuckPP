@@ -8,8 +8,8 @@
 
 use std::fmt;
 
-use crate::tape::Tape;
 use crate::Error;
+use crate::tape::Tape;
 
 /// A runtime fault plus the machine state at the moment it happened.
 #[derive(Debug)]

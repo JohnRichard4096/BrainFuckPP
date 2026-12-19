@@ -8,7 +8,7 @@
 //! See `include/bfpp.h` for the C declarations.
 
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::ptr;
 
 use crate::debugger::Debugger;
@@ -61,11 +61,13 @@ fn dup_cstring(text: &str) -> *mut c_char {
 }
 
 unsafe fn fail(msg: &str, error: *mut *mut c_char) -> *mut BfppDebugger {
-    set_error(msg);
-    if !error.is_null() {
-        *error = dup_cstring(msg);
+    unsafe {
+        set_error(msg);
+        if !error.is_null() {
+            *error = dup_cstring(msg);
+        }
+        ptr::null_mut()
     }
-    ptr::null_mut()
 }
 
 fn empty_info() -> BfppDebugInfo {
@@ -99,7 +101,7 @@ impl BfppDebugger {
 ///
 /// The pointer is owned by the library and stays valid until the next failure
 /// on the same thread.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn bfpp_last_error() -> *const c_char {
     LAST_ERROR.with(|slot| slot.borrow().as_ptr())
 }
@@ -112,10 +114,12 @@ pub extern "C" fn bfpp_last_error() -> *const c_char {
 /// `CString::into_raw` — for example the `error` out-param or the result of
 /// [`bfpp_cstr_to_string`]. It must not be freed twice, and nothing may read it
 /// afterwards.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_string_free(text: *mut c_char) {
-    if !text.is_null() {
-        drop(CString::from_raw(text));
+    unsafe {
+        if !text.is_null() {
+            drop(CString::from_raw(text));
+        }
     }
 }
 
@@ -127,23 +131,25 @@ pub unsafe extern "C" fn bfpp_string_free(text: *mut c_char) {
 /// whole call, and `len` must be that buffer's true length. `error` must be
 /// null or a writable `*mut *mut c_char` slot. A non-null handle returned here
 /// must eventually be released with [`bfpp_debugger_free`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_new(
     source: *const u8,
     len: usize,
     error: *mut *mut c_char,
 ) -> *mut BfppDebugger {
-    if source.is_null() {
-        return fail("source pointer is null", error);
-    }
-    let bytes = std::slice::from_raw_parts(source, len);
-    let text = String::from_utf8_lossy(bytes);
-    match Debugger::from_source(&text, Config::default()) {
-        Ok(inner) => Box::into_raw(Box::new(BfppDebugger {
-            inner,
-            error_buf: CString::new("").expect("empty"),
-        })),
-        Err(e) => fail(&e.to_string(), error),
+    unsafe {
+        if source.is_null() {
+            return fail("source pointer is null", error);
+        }
+        let bytes = std::slice::from_raw_parts(source, len);
+        let text = String::from_utf8_lossy(bytes);
+        match Debugger::from_source(&text, Config::default()) {
+            Ok(inner) => Box::into_raw(Box::new(BfppDebugger {
+                inner,
+                error_buf: CString::new("").expect("empty"),
+            })),
+            Err(e) => fail(&e.to_string(), error),
+        }
     }
 }
 
@@ -155,22 +161,24 @@ pub unsafe extern "C" fn bfpp_debugger_new(
 /// whole call, and `len` must be that buffer's true length. `error` must be
 /// null or a writable `*mut *mut c_char` slot. A non-null handle returned here
 /// must eventually be released with [`bfpp_debugger_free`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_from_bytecode(
     data: *const u8,
     len: usize,
     error: *mut *mut c_char,
 ) -> *mut BfppDebugger {
-    if data.is_null() {
-        return fail("bytecode pointer is null", error);
-    }
-    let bytes = std::slice::from_raw_parts(data, len);
-    match Debugger::from_bytecode(bytes, Config::default()) {
-        Ok(inner) => Box::into_raw(Box::new(BfppDebugger {
-            inner,
-            error_buf: CString::new("").expect("empty"),
-        })),
-        Err(e) => fail(&e.to_string(), error),
+    unsafe {
+        if data.is_null() {
+            return fail("bytecode pointer is null", error);
+        }
+        let bytes = std::slice::from_raw_parts(data, len);
+        match Debugger::from_bytecode(bytes, Config::default()) {
+            Ok(inner) => Box::into_raw(Box::new(BfppDebugger {
+                inner,
+                error_buf: CString::new("").expect("empty"),
+            })),
+            Err(e) => fail(&e.to_string(), error),
+        }
     }
 }
 
@@ -181,10 +189,12 @@ pub unsafe extern "C" fn bfpp_debugger_from_bytecode(
 /// `dbg` must be null or a handle returned by [`bfpp_debugger_new`] or
 /// [`bfpp_debugger_from_bytecode`] that has not been freed yet. The handle
 /// becomes dangling after this call and must not be used again.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_free(dbg: *mut BfppDebugger) {
-    if !dbg.is_null() {
-        drop(Box::from_raw(dbg));
+    unsafe {
+        if !dbg.is_null() {
+            drop(Box::from_raw(dbg));
+        }
     }
 }
 
@@ -195,14 +205,16 @@ pub unsafe extern "C" fn bfpp_debugger_free(dbg: *mut BfppDebugger) {
 /// `dbg` must be null or a live handle returned by this library and not yet
 /// released with [`bfpp_debugger_free`]. The handle must not be used from two
 /// threads at the same time.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_reset(dbg: *mut BfppDebugger) -> c_int {
-    let Some(handle) = dbg.as_mut() else {
-        set_error("null debugger");
-        return -1;
-    };
-    handle.inner.reset();
-    0
+    unsafe {
+        let Some(handle) = dbg.as_mut() else {
+            set_error("null debugger");
+            return -1;
+        };
+        handle.inner.reset();
+        0
+    }
 }
 
 /// Execute one instruction.
@@ -212,17 +224,19 @@ pub unsafe extern "C" fn bfpp_debugger_reset(dbg: *mut BfppDebugger) -> c_int {
 /// `dbg` must be null or a live handle returned by this library and not yet
 /// released with [`bfpp_debugger_free`]. The handle must not be used from two
 /// threads at the same time.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_step(dbg: *mut BfppDebugger) -> c_int {
-    let Some(handle) = dbg.as_mut() else {
-        set_error("null debugger");
-        return -1;
-    };
-    match handle.inner.step() {
-        Ok(_) => 0,
-        Err(e) => {
-            set_error(&e.to_string());
-            -1
+    unsafe {
+        let Some(handle) = dbg.as_mut() else {
+            set_error("null debugger");
+            return -1;
+        };
+        match handle.inner.step() {
+            Ok(_) => 0,
+            Err(e) => {
+                set_error(&e.to_string());
+                -1
+            }
         }
     }
 }
@@ -234,17 +248,19 @@ pub unsafe extern "C" fn bfpp_debugger_step(dbg: *mut BfppDebugger) -> c_int {
 /// `dbg` must be null or a live handle returned by this library and not yet
 /// released with [`bfpp_debugger_free`]. The handle must not be used from two
 /// threads at the same time.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_run(dbg: *mut BfppDebugger) -> c_int {
-    let Some(handle) = dbg.as_mut() else {
-        set_error("null debugger");
-        return -1;
-    };
-    match handle.inner.run() {
-        Ok(()) => 0,
-        Err(e) => {
-            set_error(&e.to_string());
-            -1
+    unsafe {
+        let Some(handle) = dbg.as_mut() else {
+            set_error("null debugger");
+            return -1;
+        };
+        match handle.inner.run() {
+            Ok(()) => 0,
+            Err(e) => {
+                set_error(&e.to_string());
+                -1
+            }
         }
     }
 }
@@ -256,17 +272,19 @@ pub unsafe extern "C" fn bfpp_debugger_run(dbg: *mut BfppDebugger) -> c_int {
 /// `dbg` must be null or a live handle returned by this library and not yet
 /// released with [`bfpp_debugger_free`]. The handle must not be used from two
 /// threads at the same time.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_continue(dbg: *mut BfppDebugger) -> c_int {
-    let Some(handle) = dbg.as_mut() else {
-        set_error("null debugger");
-        return -1;
-    };
-    match handle.inner.continue_exec() {
-        Ok(()) => 0,
-        Err(e) => {
-            set_error(&e.to_string());
-            -1
+    unsafe {
+        let Some(handle) = dbg.as_mut() else {
+            set_error("null debugger");
+            return -1;
+        };
+        match handle.inner.continue_exec() {
+            Ok(()) => 0,
+            Err(e) => {
+                set_error(&e.to_string());
+                -1
+            }
         }
     }
 }
@@ -278,17 +296,19 @@ pub unsafe extern "C" fn bfpp_debugger_continue(dbg: *mut BfppDebugger) -> c_int
 /// `dbg` must be null or a live handle returned by this library and not yet
 /// released with [`bfpp_debugger_free`]. The handle must not be used from two
 /// threads at the same time.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_set_breakpoint(dbg: *mut BfppDebugger, addr: u32) -> c_int {
-    let Some(handle) = dbg.as_mut() else {
-        set_error("null debugger");
-        return -1;
-    };
-    match handle.inner.set_breakpoint(addr as usize) {
-        Ok(_) => 0,
-        Err(e) => {
-            set_error(&e);
-            -1
+    unsafe {
+        let Some(handle) = dbg.as_mut() else {
+            set_error("null debugger");
+            return -1;
+        };
+        match handle.inner.set_breakpoint(addr as usize) {
+            Ok(_) => 0,
+            Err(e) => {
+                set_error(&e);
+                -1
+            }
         }
     }
 }
@@ -300,14 +320,16 @@ pub unsafe extern "C" fn bfpp_debugger_set_breakpoint(dbg: *mut BfppDebugger, ad
 /// `dbg` must be null or a live handle returned by this library and not yet
 /// released with [`bfpp_debugger_free`]. The handle must not be used from two
 /// threads at the same time.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_clear_breakpoints(dbg: *mut BfppDebugger) -> c_int {
-    let Some(handle) = dbg.as_mut() else {
-        set_error("null debugger");
-        return -1;
-    };
-    handle.inner.clear_breakpoints();
-    0
+    unsafe {
+        let Some(handle) = dbg.as_mut() else {
+            set_error("null debugger");
+            return -1;
+        };
+        handle.inner.clear_breakpoints();
+        0
+    }
 }
 
 /// Queue bytes for the program's `,` instructions.
@@ -318,27 +340,29 @@ pub unsafe extern "C" fn bfpp_debugger_clear_breakpoints(dbg: *mut BfppDebugger)
 /// released with [`bfpp_debugger_free`]. `data` must point to at least `len`
 /// readable bytes that stay valid for the whole call, and `len` must be that
 /// buffer's true length. The handle must not be used from two threads at once.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_feed_input(
     dbg: *mut BfppDebugger,
     data: *const u8,
     len: usize,
 ) -> c_int {
-    let Some(handle) = dbg.as_mut() else {
-        set_error("null debugger");
-        return -1;
-    };
-    if data.is_null() && len > 0 {
-        set_error("input pointer is null");
-        return -1;
+    unsafe {
+        let Some(handle) = dbg.as_mut() else {
+            set_error("null debugger");
+            return -1;
+        };
+        if data.is_null() && len > 0 {
+            set_error("input pointer is null");
+            return -1;
+        }
+        let bytes = if len == 0 {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(data, len)
+        };
+        handle.inner.feed_input(bytes);
+        0
     }
-    let bytes = if len == 0 {
-        &[][..]
-    } else {
-        std::slice::from_raw_parts(data, len)
-    };
-    handle.inner.feed_input(bytes);
-    0
 }
 
 /// Snapshot the debugger, including captured stdout and stderr.
@@ -350,33 +374,35 @@ pub unsafe extern "C" fn bfpp_debugger_feed_input(
 /// pointers in the returned snapshot borrow the handle's internal buffers: they
 /// stay valid only until the next call that mutates the debugger, or until
 /// [`bfpp_debugger_free`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_debugger_info(dbg: *mut BfppDebugger) -> BfppDebugInfo {
-    let Some(handle) = dbg.as_mut() else {
-        return empty_info();
-    };
-    handle.refresh_error();
+    unsafe {
+        let Some(handle) = dbg.as_mut() else {
+            return empty_info();
+        };
+        handle.refresh_error();
 
-    let inner = &handle.inner;
-    let stdout = inner.stdout();
-    let stderr = inner.stderr();
+        let inner = &handle.inner;
+        let stdout = inner.stdout();
+        let stderr = inner.stderr();
 
-    BfppDebugInfo {
-        pc: inner.pc() as u32,
-        ptr: inner.ptr() as u32,
-        cell: inner.cell(),
-        steps: inner.steps(),
-        tape_len: inner.tape_len() as u32,
-        rptr: inner.rptr(),
-        regs: inner.regs(),
-        halted: inner.halted() as u8,
-        started: inner.started() as u8,
-        breakpoint_count: inner.breakpoint_count() as u32,
-        stdout_data: stdout.as_ptr(),
-        stdout_len: stdout.len(),
-        stderr_data: stderr.as_ptr(),
-        stderr_len: stderr.len(),
-        error: handle.error_buf.as_ptr(),
+        BfppDebugInfo {
+            pc: inner.pc() as u32,
+            ptr: inner.ptr() as u32,
+            cell: inner.cell(),
+            steps: inner.steps(),
+            tape_len: inner.tape_len() as u32,
+            rptr: inner.rptr(),
+            regs: inner.regs(),
+            halted: inner.halted() as u8,
+            started: inner.started() as u8,
+            breakpoint_count: inner.breakpoint_count() as u32,
+            stdout_data: stdout.as_ptr(),
+            stdout_len: stdout.len(),
+            stderr_data: stderr.as_ptr(),
+            stderr_len: stderr.len(),
+            error: handle.error_buf.as_ptr(),
+        }
     }
 }
 
@@ -387,13 +413,15 @@ pub unsafe extern "C" fn bfpp_debugger_info(dbg: *mut BfppDebugger) -> BfppDebug
 /// `text` must be null or a valid NUL-terminated C string that stays valid for
 /// the whole call. A non-null pointer returned here must be released with
 /// [`bfpp_string_free`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bfpp_cstr_to_string(text: *const c_char) -> *mut c_char {
-    if text.is_null() {
-        return ptr::null_mut();
+    unsafe {
+        if text.is_null() {
+            return ptr::null_mut();
+        }
+        let s = CStr::from_ptr(text).to_string_lossy();
+        dup_cstring(&s)
     }
-    let s = CStr::from_ptr(text).to_string_lossy();
-    dup_cstring(&s)
 }
 
 #[cfg(test)]

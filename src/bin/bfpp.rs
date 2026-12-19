@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-use bfpp::{compile, disassemble, format, Config, Vm};
+use bfpp::{Config, Vm, compile, disassemble, format};
 
 const USAGE: &str = "\
 bfpp — bf++ runner: compile or run Brainfuck

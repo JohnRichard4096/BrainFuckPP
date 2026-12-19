@@ -11,13 +11,13 @@ use std::fs;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use bfpp::bytecode::{loop_frames_at, Opcode};
-use bfpp::debugger::{decode_at, Debugger};
+use bfpp::bytecode::{Opcode, loop_frames_at};
+use bfpp::debugger::{Debugger, decode_at};
 use bfpp::vm::StepOutcome;
-use bfpp::{format, Config};
+use bfpp::{Config, format};
 
-use rustyline::error::ReadlineError;
 use rustyline::DefaultEditor;
+use rustyline::error::ReadlineError;
 
 const USAGE: &str = "\
 bfppdbg — bf++ debugger
