@@ -202,7 +202,7 @@ jobs:
           cp include/bfpp.h "$stage/include/"
           cp README.md "$stage/"
           cp docs/*.md "$stage/docs/"
-          cp examples/* "$stage/examples/"
+          cp -R examples/. "$stage/examples/"
           find target/release -maxdepth 1 -type f \
             \( -name 'libbfpp.so' -o -name 'libbfpp.dylib' \
                -o -name 'bfpp.dll' -o -name 'bfpp.dll.lib' \) \

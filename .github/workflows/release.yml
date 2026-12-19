@@ -193,7 +193,7 @@ jobs:
           cp include/bfpp.h "$stage/include/"
           cp README.md "$stage/"
           cp docs/*.md "$stage/docs/"
-          cp examples/* "$stage/examples/"
+          cp -R examples/. "$stage/examples/"
           if [ -f LICENSE ]; then cp LICENSE "$stage/"; fi
 
           # Whatever this platform's cdylib/staticlib turned out to be called.
