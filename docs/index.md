@@ -9,15 +9,15 @@ Repository: <https://github.com/JohnRichard4096/BrainFuckPP>
 
 ## Contents
 
-| Document                  | What it covers                                  |
-| ------------------------- | ----------------------------------------------- |
-| [format](format.md)       | source syntax, bytecode, `.bff` container       |
-| [bfpp](bfpp.md)           | the runner: execute source or a `.bff`          |
-| [bfppc](bfppc.md)         | the compiler: source → `.bff`                   |
-| [bfppdbg](bfppdbg.md)     | the debugger REPL                               |
-| [embedding](embedding.md) | Rust library and C ABI, by example              |
-| [api](api.md)             | API reference: every type, field and function   |
-| [rfc](rfc.md)             | the register extension: rationale and decisions |
+| Document                     | What it covers                                  |
+| ---------------------------- | ----------------------------------------------- |
+| [format](format.md)          | source syntax, bytecode, `.bff` container       |
+| [bfpp](bfpp.md)              | the runner: execute source or a `.bff`          |
+| [bfppc](bfppc.md)            | the compiler: source → `.bff`                   |
+| [bfppdbg](bfppdbg.md)        | the debugger REPL                               |
+| [embedding](embedding.md)    | Rust library and C ABI, by example              |
+| [api](api.md)                | API reference: every type, field and function   |
+| [CHANGELOG](../CHANGELOG.md) | release history, and why each decision was made |
 
 ## The three binaries
 
@@ -49,11 +49,17 @@ instruction ever reads both axes at once except the four explicit bridges.
 | `*`    | bridge   | `tape[head] = R[rptr]`         |
 | `:`    | bridge   | `R[rptr] = head`               |
 | `!`    | bridge   | `head = R[rptr]`               |
+| `%& %\| %~ %^ %< %>` | register | bitwise on `R[rptr]` and its sibling |
+| `%S`   | trap     | syscall: `R0` picks, `R2:R3` addresses |
+| `%I %A %L %W` | bridge | wide addressing through a pair |
 
 The point of the split is that **no Brainfuck command ever looks at the
 register selection**. `+` means "add to the tape cell" in every context, so a
 Brainfuck fragment keeps its meaning wherever it is pasted. That is what makes
 the extension a superset rather than a redefinition.
+
+The `%` tokens hold that promise at token granularity: `%&` means the same thing
+wherever it appears, and `%` on its own is not a command but a compile error.
 
 ## A five-minute tour
 
@@ -125,5 +131,5 @@ through `@` and `*`.
 
 ## See also
 
-- [rfc](rfc.md) — why the extension looks like this, and what was rejected
+- [CHANGELOG](../CHANGELOG.md) — why the extension looks like this, and what was rejected
 - [format](format.md) — the exact syntax and bytecode

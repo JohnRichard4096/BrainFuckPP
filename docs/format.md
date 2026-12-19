@@ -4,7 +4,8 @@ Three layers: source syntax, bytecode, and the `.bff` container.
 
 ## Source syntax
 
-Seventeen symbols, split across two orthogonal axes plus four bridges.
+Twenty-eight symbols: seventeen single characters across two orthogonal axes
+plus four bridges, and eleven two-character `%` tokens.
 
 | Token | Axis     | Meaning                                            |
 | ----- | -------- | -------------------------------------------------- |
@@ -26,7 +27,36 @@ Seventeen symbols, split across two orthogonal axes plus four bridges.
 | `!`   | bridge   | `head = R[rptr]`                                   |
 | `//`  | —        | comment to end of line                             |
 
-Anything else is ignored.
+### The `%` tokens
+
+`%` is a prefix, not a command. It is always followed immediately by one
+selector, and the pair is one token: `%&` is a single command, never `%`
+followed by `&`.
+
+| Token | Axis     | Meaning                                          |
+| ----- | -------- | ------------------------------------------------ |
+| `%&`  | register | `R[rptr] &= R[rptr ^ 1]`                         |
+| `%\|` | register | `R[rptr] \|= R[rptr ^ 1]`                        |
+| `%~`  | register | `R[rptr] = !R[rptr]`                             |
+| `%^`  | register | `R[rptr] ^= R[rptr ^ 1]`                         |
+| `%<`  | register | `R[rptr] <<= R[rptr ^ 1]`, zero at a count of 8+ |
+| `%>`  | register | `R[rptr] >>= R[rptr ^ 1]`, zero at a count of 8+ |
+| `%S`  | trap     | syscall: `R0` picks the call, `R2:R3` the block  |
+| `%I`  | bridge   | `head = pair`                                    |
+| `%A`  | bridge   | `pair = head`                                    |
+| `%L`  | bridge   | `pair = tape[head..head + 2]`, little-endian     |
+| `%W`  | bridge   | `tape[head..head + 2] = pair`, little-endian     |
+
+The sibling of `R[n]` is `R[n ^ 1]`: the other half of the same even-aligned
+pair. `(R0, R1)` and `(R2, R3)` are the pairs, and the wide forms key on the
+even base, so `%I` and `%A` mean the same thing whether `rptr` is 0 or 1, 2 or 3.
+
+`%S` is the one instruction that does not consult `rptr`. It is a machine-level
+trap, not an axis operation, so it uses fixed registers.
+
+Anything else is ignored, **except a stray `%`**: a `%` with no selector after
+it, or with a selector that is not in the table, is a compile error. That is the
+only way source can fail to compile.
 
 ### State
 
@@ -36,6 +66,7 @@ Anything else is ignored.
 | `head`    | 0           | tape index; moving left of 0 is a fault   |
 | `R[0..3]` | all zero    | four 8-bit registers                      |
 | `rptr`    | 0           | which register `{ } @ * : !` act on       |
+| `exit`    | none        | status handed over by `%S` number 0       |
 
 ### The two axes never meet by accident
 
@@ -47,6 +78,10 @@ thing no matter where it is pasted.
 The four bridges are the only place the axes touch, and **none of them moves
 `rptr`**. Selection changes only on `^` and `v` — there is no implicit
 "switch back after the operation" behaviour.
+
+The `%` tokens keep that promise at token granularity rather than character
+granularity: `%&` has one meaning wherever it appears, but `%` alone is not a
+command at all.
 
 ### Comments
 
@@ -112,13 +147,25 @@ time, so `[` and `]` cost one branch each instead of a rescan.
 | `0x0B` | `store`  | —       | `tape[head] = R[rptr]`                       |
 | `0x0C` | `addr`   | —       | `R[rptr] = head`; faults when `head > 255`   |
 | `0x0D` | `ind`    | —       | `head = R[rptr]`; grows the tape when needed |
+| `0x0E` | `and`    | —       | `R[rptr] &= R[rptr ^ 1]`                     |
+| `0x0F` | `or`     | —       | `R[rptr] \|= R[rptr ^ 1]`                    |
+| `0x10` | `not`    | —       | `R[rptr] = !R[rptr]`                         |
+| `0x11` | `xor`    | —       | `R[rptr] ^= R[rptr ^ 1]`                     |
+| `0x12` | `shl`    | —       | `R[rptr] <<= R[rptr ^ 1]`; zero at 8 or more |
+| `0x13` | `shr`    | —       | `R[rptr] >>= R[rptr ^ 1]`; zero at 8 or more |
+| `0x14` | `syscall`| —       | trap: `R0` picks, `R2:R3` addresses the block |
+| `0x15` | `indw`   | —       | `head = pair`; grows the tape when needed    |
+| `0x16` | `addrw`  | —       | `pair = head`; faults when `head > 0xFFFF`   |
+| `0x17` | `loadw`  | —       | `pair = tape[head..head + 2]`, little-endian |
+| `0x18` | `storew` | —       | `tape[head..head + 2] = pair`, little-endian |
 
 `0x00`–`0x06` are the Brainfuck primitives and their meaning never changed.
-`0x07`–`0x0D` are the extension. Only `radd` carries an operand, so the
-extension costs one byte per instruction except for register arithmetic.
+`0x07`–`0x0D` are the register extension. `0x0E`–`0x18` are the bitwise,
+syscall and wide-addressing extension. Only `radd` carries an operand, so every
+instruction after `0x06` costs one byte except register arithmetic.
 
-`ind` has no static target, so it never enters the jump table and `verify` does
-not check it.
+`ind`, `indw` and `syscall` have no static target, so they never enter the jump
+table and `verify` does not check them.
 
 ### Listing
 
@@ -172,7 +219,7 @@ A fixed 36-byte header followed by the bytecode. All integers little-endian.
 | Offset | Size | Field                                    |
 | ------ | ---- | ---------------------------------------- |
 | 0      | 4    | magic, `b"BFC\0"`                        |
-| 4      | 2    | container format version (currently `1`) |
+| 4      | 2    | container format version (currently `2`) |
 | 6      | 16   | compiler name, NUL padded (`"bf++"`)     |
 | 22     | 2    | compiler major                           |
 | 24     | 2    | compiler minor                           |
@@ -202,22 +249,34 @@ bfpp: note: bytecode built by bf++ 1.2.0, running bf++ 1.0.0
 
 ### Versioning
 
-The container layout did not change when the register extension landed, so
-`FORMAT_VERSION` is still `1`. What changed is the instruction set, and that is
-covered by the compiler **major** version: a 1.x build refuses a 0.x file, and a
-0.x build refuses a 1.x file. Recompile with [`bfppc`](bfppc.md).
+`FORMAT_VERSION` tracks the **instruction set**, not the byte layout. It is `2`
+as of bf++ 1.1.0, because `0x0E`–`0x18` were added; a build that only knows
+`FORMAT_VERSION` 1 rejects such a file at load instead of hitting an unknown
+opcode halfway through a run.
+
+The compiler version is a separate axis and moves on its own schedule. bf++ 1.1.0
+adds instructions without breaking any existing one, so the compiler **major**
+stays `1`: a 1.0.0 build reading a 1.1.0 file passes the compiler check (minor
+differs, accepted with a note) and is then stopped by the format version, which
+is the check that actually matters.
+
+Recompile with [`bfppc`](bfppc.md) when a file is refused.
 
 ### History
 
+- `1.1.0` — bitwise operations, the `%S` syscall trap, and wide addressing:
+  `and`, `or`, `not`, `xor`, `shl`, `shr`, `syscall`, `indw`, `addrw`, `loadw`,
+  `storew`. `FORMAT_VERSION` 1 → 2.
 - `1.0.0` — the register extension: `radd`, `up`, `down`, `load`, `store`,
-  `addr`, `ind`. Container layout unchanged.
-- `0.1.0` — the magic was renamed from the pre-release `RBF\x1a` to `BFC\0` when
-  the project became bf++. Old files are not recognised and fall through to the
-  source path.
+  `addr`, `ind`. Container layout unchanged, `FORMAT_VERSION` stayed `1`.
+- Before `1.0.0` — early internal experiments, never released under a version
+  number. The magic was renamed from `RBF\x1a` to `BFC\0` when the project
+  became bf++. Files from before the rename are not recognised and fall through
+  to the source path.
 
 ## See also
 
 - [bfppc](bfppc.md) — produces the container
 - [bfpp](bfpp.md) — consumes it
-- [rfc](rfc.md) — why the instruction set looks like this
+- [CHANGELOG](../CHANGELOG.md) — why the instruction set looks like this
 - [embedding](embedding.md) — the same structures through the C ABI

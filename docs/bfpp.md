@@ -54,18 +54,71 @@ own, since stdin was consumed by the source.
 - `@ * : !` never move `rptr`. There is no implicit selection change.
 - `reset` clears the register file along with the tape.
 
+### Bitwise operations
+
+`%& %| %~ %^ %< %>` read the sibling register `R[rptr ^ 1]` and write
+`R[rptr]`. The sibling is the other half of the even-aligned pair, so `(R0, R1)`
+and `(R2, R3)` never overlap and a scratch write cannot corrupt an address.
+
+- `%~` is unary: it complements `R[rptr]` and reads no sibling.
+- `%<` and `%>` take their count from the sibling, so a shift amount can be
+  computed at runtime.
+- A count of 8 or more gives `0` rather than wrapping modulo 8, because
+  `shl 8` wrapping to `shl 0` would make the identity depend on the width.
+
+There are no immediates: a mask has to be built in a register first, with `{`
+or a loop. That is the Brainfuck way and it is deliberate.
+
 ### Addresses
 
-`:` stores `head` into a register, so the addressable window is `0..=255`. Two
-consequences:
+There are two address widths.
 
-- `:` faults with `AddressOverflow` when `head > 255`. This is reachable only
-  after `>` has walked past 255; `!` cannot cause it, because its source is
-  already 8-bit.
-- `!` can only jump inside `0..=255`. The tape itself may be longer — `>` still
-  reaches every cell — but indirect addressing is limited to the first 256.
+**Narrow, `0..=255`.** `:` stores `head` into one register and `!` jumps through
+one register. `:` faults with `AddressOverflow` when `head > 255`; `!` cannot
+cause it, because its source is already 8-bit.
 
-`!` grows the tape when the target is past the end, matching what `>` does.
+**Wide, `0..=65535`.** `%A` stores `head` into the register pair and `%I` jumps
+through it. The pair is keyed on the even base, so it is `R0:R1` when `rptr` is
+0 or 1 and `R2:R3` when it is 2 or 3. `%A` faults with `AddressOverflowWide`
+past `0xFFFF`.
+
+`%L` and `%W` move a 16-bit word between the tape and the pair, little-endian,
+so a wide pointer can be spilled and reloaded without widening the registers.
+
+`!` and `%I` both grow the tape when the target is past the end, matching what
+`>` does. The tape never grows past 65536 cells, because no address can reach
+further.
+
+### Syscalls
+
+`%S` is a machine-level trap. It does not consult `rptr`; it uses fixed
+registers, the way a hardware trap does:
+
+| Register | Role                          |
+| -------- | ----------------------------- |
+| `R0`     | call number                   |
+| `R1`     | scratch, untouched by the trap |
+| `R2:R3`  | block address, little-endian  |
+
+The block is eight bytes on the tape:
+
+```
+block + 0   u16   status / return value
+block + 2   u16   arg0
+block + 4   u16   arg1
+block + 6   u16   arg2
+```
+
+| Number | Name  | arg0        | arg1   | status          |
+| ------ | ----- | ----------- | ------ | --------------- |
+| `0`    | exit  | exit code   | —      | does not return |
+| `1`    | read  | buffer addr | length | bytes read      |
+| `2`    | write | buffer addr | length | bytes written   |
+| `3`    | brk   | new break   | —      | previous length |
+
+`exit` stops the machine and becomes the process exit status. `brk` grows the
+tape to at least `arg0` and reports the previous length, which is the closest
+thing this machine has to a heap break.
 
 ### Errors
 
@@ -73,6 +126,9 @@ consequences:
   or `]`.
 - Corrupt bytecode is rejected at runtime: unknown opcodes, truncated operands
   and out-of-range jumps all produce faults instead of panics.
+- A `%` with no selector after it, or with a selector that is not one of
+  `& | ~ ^ < > S I A L W`, is a compile error. It is the only source construct
+  that can fail to compile.
 
 ## Examples
 
@@ -86,6 +142,8 @@ bfpp -d -e '+[>+<-].'
 bfpp -d --symbols -e '+[>+<-].'
 bfpp examples/registers.bf | xxd          # -> 00000000: 41
 bfpp examples/indirect.bf | xxd           # -> 00000000: 03
+bfpp -e '{{{{{{{{{{{{^{{{{{{{{{{v%&*.' | xxd   # 12 & 10 -> 0x08
+bfpp -d -e '%&%|%~%^%<%>%S%I%A%L%W'
 ```
 
 ## Faults
@@ -129,9 +187,12 @@ Faults that a normal program can hit:
 
 | Fault               | Cause                 |
 | ------------------- | --------------------- |
-| `PointerUnderflow`  | `<` on cell 0         |
-| `AddressOverflow`   | `:` with `head > 255` |
-| `StepLimitExceeded` | `--max-steps` reached |
+| `PointerUnderflow`     | `<` on cell 0                  |
+| `AddressOverflow`      | `:` with `head > 255`          |
+| `AddressOverflowWide`  | `%A` with `head > 65535`       |
+| `UnknownSyscall`       | `%S` with an undefined number  |
+| `SyscallBlockOutOfRange` | block or buffer past 65536   |
+| `StepLimitExceeded`    | `--max-steps` reached          |
 
 `BadJumpTarget`, `InvalidOpcode` and `TruncatedInstruction` only come from
 corrupt bytecode.
@@ -145,6 +206,7 @@ abort the process, and no `Result` is returned.
 | ---- | ------------------------------------------ |
 | 0    | the program ran to completion              |
 | 1    | compile error, runtime error, or bad usage |
+| *n*  | the status passed to `%S` number 0         |
 
 ## See also
 

@@ -38,6 +38,7 @@ pub enum Error {
     UnmatchedClose(usize),
     PointerUnderflow,
     AddressOverflow { head: usize },
+    AddressOverflowWide { head: usize },
     StepLimitExceeded(u64),
     TruncatedInstruction(usize),
     InvalidOpcode { offset: usize, byte: u8 },
@@ -45,6 +46,10 @@ pub enum Error {
     Format(String),
     NotRunning,
     Io(io::Error),
+    DanglingPrefix(usize),
+    BadSelector { offset: usize, selector: char },
+    UnknownSyscall { number: u8 },
+    SyscallBlockOutOfRange { addr: usize },
 }
 ```
 
@@ -54,6 +59,7 @@ pub enum Error {
 | `UnmatchedClose(pos)`              | a `]` at source byte `pos` has no matching `[`            |
 | `PointerUnderflow`                 | `<` on cell 0                                             |
 | `AddressOverflow { head }`         | `:` with `head > 255`; the address does not fit in 8 bits |
+| `AddressOverflowWide { head }`     | `%A` with `head > 65535`; a pair holds only 16 bits       |
 | `StepLimitExceeded(limit)`         | `Config::max_steps` reached                               |
 | `TruncatedInstruction(offset)`     | an operand runs past the end of the code                  |
 | `InvalidOpcode { offset, byte }`   | the byte is not a known opcode                            |
@@ -61,6 +67,10 @@ pub enum Error {
 | `Format(msg)`                      | a `.bff` container failed to decode                       |
 | `NotRunning`                       | the debugger was asked to continue before `start`         |
 | `Io(e)`                            | the reader or writer failed                               |
+| `DanglingPrefix(pos)`              | a `%` at source byte `pos` has no selector after it       |
+| `BadSelector { offset, selector }` | the byte after `%` is not one of `& \| ~ ^ < > S I A L W` |
+| `UnknownSyscall { number }`        | `%S` with a call number the host does not implement       |
+| `SyscallBlockOutOfRange { addr }`  | a syscall block or buffer would pass cell 65535           |
 
 `Error` implements `Display`, `std::error::Error`, and `From<io::Error>`.
 
@@ -75,6 +85,9 @@ pub enum Opcode {
     In = 0x04, Jz = 0x05, Jnz = 0x06,
     Radd = 0x07, Up = 0x08, Down = 0x09,
     Load = 0x0A, Store = 0x0B, Addr = 0x0C, Ind = 0x0D,
+    And = 0x0E, Or = 0x0F, Not = 0x10, Xor = 0x11,
+    Shl = 0x12, Shr = 0x13, Syscall = 0x14,
+    Indw = 0x15, Addrw = 0x16, Loadw = 0x17, Storew = 0x18,
 }
 ```
 
@@ -87,7 +100,8 @@ pub enum Opcode {
 | `symbol(self, operand) -> Option<&'static str>` | source symbol, `None` for `halt`            |
 
 `symbol` picks between the two spellings of a signed opcode: `+`/`-`, `>`/`<`,
-`{`/`}`.
+`{`/`}`. The `%` tokens are single symbols, so `%&` comes back whole rather than
+as `%` plus `&`.
 
 ### Constants
 
@@ -161,8 +175,9 @@ pub enum StepOutcome { Continue, Halted }
 | `focused() -> u8`               | value the current instruction would act on         |
 | `steps()`                       | instructions executed                              |
 | `config()`                      | the configuration in use                           |
+| `exit_code() -> Option<u8>`     | status handed over by `%S` number 0, if any        |
 
-`REGISTER_COUNT` is `4`.
+`REGISTER_COUNT` is `4`, `MAX_TAPE` is `65536`, and `SYSCALL_BLOCK_SIZE` is `8`.
 
 ### `run_source`
 
@@ -222,7 +237,7 @@ tape window with a `^` marker, and any loop frames.
 | Item                                                      | Value / effect                                   |
 | --------------------------------------------------------- | ------------------------------------------------ |
 | `MAGIC`                                                   | `b"BFC\0"`                                       |
-| `FORMAT_VERSION`                                          | `1`                                              |
+| `FORMAT_VERSION`                                          | `2`                                              |
 | `COMPILER_NAME`                                           | `"bf++"`                                         |
 | `NAME_FIELD`                                              | `16`                                             |
 | `HEADER_SIZE`                                             | `36`                                             |
@@ -377,4 +392,4 @@ Failures land in `bfpp_last_error()` and in the `error` field of the next
 
 - [embedding](embedding.md) — the same API, by example
 - [format](format.md) — the bytecode these types describe
-- [rfc](rfc.md) — why the extension looks like this
+- [CHANGELOG](../CHANGELOG.md) — why the extension looks like this

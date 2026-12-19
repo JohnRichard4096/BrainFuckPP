@@ -182,4 +182,4 @@ your own code, see [embedding](embedding.md) and [api](api.md).
 
 - [bfpp](bfpp.md) — run without stopping
 - [format](format.md) — what the listing is showing
-- [rfc](rfc.md) — why the register file is part of the machine state
+- [CHANGELOG](../CHANGELOG.md) — why the register file is part of the machine state

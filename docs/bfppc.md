@@ -51,7 +51,7 @@ bfppc examples/registers.bf          # the register extension compiles too
 On success, `bfppc` prints one line to stderr:
 
 ```
-bfppc: examples/hello.bff: 244 bytes of bytecode, 280 bytes total, bf++ 1.0.0
+bfppc: examples/hello.bff: 244 bytes of bytecode, 280 bytes total, bf++ 1.1.0
 ```
 
 `-q` suppresses it.
@@ -80,6 +80,23 @@ program.
 and a run keeps the direction the source wrote, so `vv` is two `down`s rather
 than six `up`s.
 
+### The bitwise families
+
+`%` tokens fold by their algebra rather than by run length:
+
+| Run    | Folds to | Reason       |
+| ------ | -------- | ------------ |
+| `%^%^` | nothing  | self-inverse |
+| `%~%~` | nothing  | self-inverse |
+| `%&%&` | `%&`     | idempotent   |
+| `%\|%\|` | `%\|`  | idempotent   |
+| `%<%<` | no fold  | not a law    |
+| `%>%>` | no fold  | not a law    |
+
+Folding never crosses a focus change: `%&^%&` stays three instructions, because
+the second `%&` targets a different register. A run that folds away does not
+block it — `%&^^^^%&` still collapses to one `%&`, since `^^^^` emits nothing.
+
 ### Cost of the extension
 
 | Source   | Bytecode            |
@@ -106,4 +123,4 @@ header layout.
 
 - [bfpp](bfpp.md) — run the result
 - [bfppdbg](bfppdbg.md) — debug the result
-- [rfc](rfc.md) — why the instruction set looks like this
+- [CHANGELOG](../CHANGELOG.md) — why the instruction set looks like this
