@@ -1,0 +1,36 @@
+[package]
+name = "bfpp"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.93"
+description = "bf++ — a superset of Brainfuck: compiler, bytecode container, VM and debugger"
+license = "MIT"
+repository = "https://github.com/JohnRichard4096/BrainFuckPP"
+homepage = "https://github.com/JohnRichard4096/BrainFuckPP"
+documentation = "https://github.com/JohnRichard4096/BrainFuckPP/tree/main/docs"
+
+[lib]
+name = "bfpp"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "bfpp"
+path = "src/bin/bfpp.rs"
+
+[[bin]]
+name = "bfppc"
+path = "src/bin/bfppc.rs"
+
+[[bin]]
+name = "bfppdbg"
+path = "src/bin/bfppdbg.rs"
+
+[dependencies]
+rustyline = "14"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

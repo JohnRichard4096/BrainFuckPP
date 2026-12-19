@@ -1,0 +1,215 @@
+name: Release
+
+# Cut a release by pushing a tag that matches Cargo.toml:
+#
+#   git tag v1.0.0 && git push origin v1.0.0
+#
+# The tag is verified against the manifest, the tree is tested, eight targets
+# are cross-compiled, and every archive is attached to the GitHub Release.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release, e.g. v1.0.0"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  # A release must be cut from a tag that agrees with the manifest.
+
+  verify:
+    name: verify tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - name: Tag matches Cargo.toml
+        id: check
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG#v}"
+          manifest=$(grep -m1 '^version' Cargo.toml | sed -E 's/^version *= *"([^"]+)".*/\1/')
+          echo "tag=$tag manifest=$manifest"
+          if [ "$tag" != "$manifest" ]; then
+            echo "::error::tag $RELEASE_TAG does not match Cargo.toml version $manifest"
+            exit 1
+          fi
+          echo "version=$manifest" >> "$GITHUB_OUTPUT"
+
+  # Never ship a tag that does not pass its own tests.
+
+  test:
+    name: test before release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-test
+
+      - run: cargo test --locked
+
+  # Eight targets: glibc, musl, arm, both Apple arches, both Windows arches.
+  # actions-rust-cross picks native builds where the runner matches and
+  # cross (Docker) for the Linux targets it cannot build natively.
+
+  build:
+    name: build / ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    needs: [verify, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: armv7-unknown-linux-gnueabihf
+            os: ubuntu-latest
+          - target: x86_64-apple-darwin
+            os: macos-13
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      # The ARM64 MSVC linker is not on PATH by default on windows-latest.
+      - name: Set up the ARM64 MSVC environment
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: arm64
+
+      - uses: houseabsolute/actions-rust-cross@v1
+        with:
+          command: build
+          target: ${{ matrix.target }}
+          args: "--locked --release"
+          strip: true
+
+      - name: Stage the archive
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          target="${{ matrix.target }}"
+          version="${{ needs.verify.outputs.version }}"
+          name="bfpp-${version}-${target}"
+          stage="dist/${name}"
+
+          mkdir -p "$stage/bin" "$stage/lib" "$stage/include" "$stage/docs" "$stage/examples"
+
+          ext=""
+          case "$target" in
+            *windows*) ext=".exe" ;;
+          esac
+
+          for bin in bfpp bfppc bfppdbg; do
+            cp "target/${target}/release/${bin}${ext}" "$stage/bin/"
+          done
+
+          cp include/bfpp.h "$stage/include/"
+          cp README.md "$stage/"
+          cp docs/*.md "$stage/docs/"
+          cp examples/* "$stage/examples/"
+          if [ -f LICENSE ]; then cp LICENSE "$stage/"; fi
+
+          # Whatever this platform's cdylib/staticlib turned out to be called.
+          # The shared library only. libbfpp.a bundles the whole Rust std and
+          # lands around 50 MB per target; static linking is a from-source
+          # build, not a download.
+          find "target/${target}/release" -maxdepth 1 -type f \
+            \( -name 'libbfpp.so' -o -name 'libbfpp.dylib' \
+               -o -name 'bfpp.dll' -o -name 'bfpp.dll.lib' \) \
+            -exec cp {} "$stage/lib/" \;
+
+          if [ -n "$ext" ]; then
+            7z a -tzip "dist/${name}.zip" "$stage" > /dev/null
+          else
+            tar -czf "dist/${name}.tar.gz" -C dist "$name"
+          fi
+
+          rm -rf "$stage"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  # Collect every archive, checksum them, publish.
+
+  release:
+    name: publish release
+    runs-on: ubuntu-latest
+    needs: [verify, build]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          sha256sum ./* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create the release and attach every archive
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: bf++ ${{ needs.verify.outputs.version }}
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}

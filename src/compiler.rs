@@ -1,0 +1,410 @@
+//! Source to bytecode.
+//!
+//! The compiler walks the source once, folds runs of one command family into a
+//! single instruction, and resolves loop targets by backpatching. Line comments
+//! start with `//` and run to the end of the line; everything in them is
+//! ignored, including characters that would otherwise be commands.
+//!
+//! Two axes, two symbol sets. `+ - > < . , [ ]` only ever touch the tape, and
+//! `{ } ^ v` only ever touch the register file, so a Brainfuck fragment keeps
+//! its meaning no matter where it is pasted. The four bridge instructions
+//! `@ * : !` are the only place the axes meet.
+
+use crate::bytecode::{self, Opcode};
+use crate::Error;
+
+/// Compile Brainfuck source into bytecode.
+///
+/// ```
+/// let code = bfpp::compile("+++.").unwrap();
+/// assert_eq!(code.len(), 7); // add 3 (5 bytes), out (1), halt (1)
+/// ```
+pub fn compile(source: &str) -> Result<Vec<u8>, Error> {
+    compile_with_spans(source).map(|(code, _)| code)
+}
+
+/// Compile and also return, for every instruction, the byte offset in the
+/// source it came from. The debugger uses this for source listings.
+///
+/// ```
+/// let (code, spans) = bfpp::compile_with_spans("+.").unwrap();
+/// assert_eq!(spans.len(), 3); // add, out, halt
+/// assert_eq!(spans[0], 0);
+/// assert_eq!(spans[1], 1);
+/// ```
+pub fn compile_with_spans(source: &str) -> Result<(Vec<u8>, Vec<usize>), Error> {
+    Compiler::new().run(source)
+}
+
+/// Which unit a run of commands is aimed at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Family {
+    /// `+ -`: the tape cell under the head.
+    Add,
+    /// `> <`: the head itself.
+    Move,
+    /// `{ }`: the selected register.
+    Radd,
+    /// `^ v`: the register selection.
+    Focus,
+}
+
+/// A run of same-family commands waiting to be folded into one instruction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    None,
+    Run { family: Family, delta: i64 },
+}
+
+struct LoopFrame {
+    /// Offset of the `jz` operand, so it can be patched at the closing bracket.
+    operand_pos: usize,
+    /// Byte offset in the source, for error messages.
+    source_offset: usize,
+}
+
+struct Compiler {
+    code: Vec<u8>,
+    loops: Vec<LoopFrame>,
+    pending: Pending,
+    /// Source offset of the first command in the pending run.
+    pending_offset: usize,
+    /// Source offset for each emitted instruction, parallel to `code`.
+    spans: Vec<usize>,
+}
+
+impl Compiler {
+    fn new() -> Self {
+        Compiler {
+            code: Vec::new(),
+            loops: Vec::new(),
+            pending: Pending::None,
+            pending_offset: 0,
+            spans: Vec::new(),
+        }
+    }
+
+    fn run(mut self, source: &str) -> Result<(Vec<u8>, Vec<usize>), Error> {
+        let bytes = source.as_bytes();
+        let mut i = 0usize;
+
+        while i < bytes.len() {
+            let byte = bytes[i];
+
+            // `//` swallows the rest of the line, commands included.
+            if byte == b'/' && bytes.get(i + 1) == Some(&b'/') {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+
+            match byte {
+                b'+' => self.accumulate(Family::Add, 1, i),
+                b'-' => self.accumulate(Family::Add, -1, i),
+                b'>' => self.accumulate(Family::Move, 1, i),
+                b'<' => self.accumulate(Family::Move, -1, i),
+                b'{' => self.accumulate(Family::Radd, 1, i),
+                b'}' => self.accumulate(Family::Radd, -1, i),
+                b'^' => self.accumulate(Family::Focus, 1, i),
+                b'v' => self.accumulate(Family::Focus, -1, i),
+                b'.' => {
+                    self.flush();
+                    self.emit(Opcode::Out, None, i);
+                }
+                b',' => {
+                    self.flush();
+                    self.emit(Opcode::In, None, i);
+                }
+                b'@' => {
+                    self.flush();
+                    self.emit(Opcode::Load, None, i);
+                }
+                b'*' => {
+                    self.flush();
+                    self.emit(Opcode::Store, None, i);
+                }
+                b':' => {
+                    self.flush();
+                    self.emit(Opcode::Addr, None, i);
+                }
+                b'!' => {
+                    self.flush();
+                    self.emit(Opcode::Ind, None, i);
+                }
+                b'[' => {
+                    self.flush();
+                    let start = self.emit(Opcode::Jz, Some(0), i);
+                    self.loops.push(LoopFrame {
+                        operand_pos: start + 1,
+                        source_offset: i,
+                    });
+                }
+                b']' => {
+                    self.flush();
+                    let frame = self.loops.pop().ok_or(Error::UnmatchedClose(i))?;
+                    // Loop back to the instruction right after the `jz`.
+                    let body = (frame.operand_pos + bytecode::OPERAND_SIZE) as u32;
+                    self.emit(Opcode::Jnz, Some(body), i);
+                    // The `jz` skips past the `jnz` when the cell is zero.
+                    let exit = self.code.len() as u32;
+                    bytecode::patch(&mut self.code, frame.operand_pos, exit);
+                }
+                _ => {}
+            }
+
+            i += 1;
+        }
+
+        self.flush();
+
+        if let Some(frame) = self.loops.pop() {
+            return Err(Error::UnmatchedOpen(frame.source_offset));
+        }
+
+        let tail = source.len().saturating_sub(1);
+        self.emit(Opcode::Halt, None, tail);
+        Ok((self.code, self.spans))
+    }
+
+    /// Emit an instruction and remember where in the source it came from.
+    fn emit(&mut self, op: Opcode, operand: Option<u32>, source_offset: usize) -> usize {
+        let start = bytecode::emit(&mut self.code, op, operand);
+        self.spans.push(source_offset);
+        start
+    }
+
+    /// Fold a command into the pending run, flushing first when the family
+    /// changes. Keeping families apart is what preserves the order of `>+<`,
+    /// and what stops `{+` from being read as "add two to one unit".
+    fn accumulate(&mut self, family: Family, delta: i64, source_offset: usize) {
+        if let Pending::Run {
+            family: pending_family,
+            delta: pending_delta,
+        } = &mut self.pending
+        {
+            if *pending_family == family {
+                *pending_delta += delta;
+                return;
+            }
+        }
+
+        self.flush();
+        self.pending = Pending::Run { family, delta };
+        self.pending_offset = source_offset;
+    }
+
+    fn flush(&mut self) {
+        let offset = self.pending_offset;
+        let Pending::Run { family, delta } =
+            std::mem::replace(&mut self.pending, Pending::None)
+        else {
+            return;
+        };
+
+        match family {
+            Family::Add if delta != 0 => {
+                self.emit(Opcode::Add, Some(delta as i32 as u32), offset);
+            }
+            Family::Move if delta != 0 => {
+                self.emit(Opcode::Move, Some(delta as i32 as u32), offset);
+            }
+            Family::Radd if delta != 0 => {
+                self.emit(Opcode::Radd, Some(delta as i32 as u32), offset);
+            }
+            Family::Focus => {
+                // Four steps are the identity, so a run folds to at most three
+                // single-byte instructions — `^^^^` disappears entirely. The
+                // sign decides the direction, so `vv` stays two `down`s rather
+                // than becoming six `up`s.
+                let forward = delta.rem_euclid(4);
+                let (op, steps) = if delta < 0 {
+                    (Opcode::Down, (4 - forward) % 4)
+                } else {
+                    (Opcode::Up, forward)
+                };
+                for _ in 0..steps {
+                    self.emit(op, None, offset);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ops(source: &str) -> Vec<u8> {
+        compile(source).unwrap()
+    }
+
+    #[test]
+    fn folds_runs_into_one_instruction() {
+        // 300 pluses become a single add, then halt.
+        let code = ops(&"+".repeat(300));
+        assert_eq!(code.len(), 6);
+        assert_eq!(bytecode::read_i32(&code, 1), Some(300));
+    }
+
+    #[test]
+    fn opposite_runs_cancel_out() {
+        // +- nets to nothing, so only halt remains.
+        assert_eq!(ops("+-").len(), 1);
+        assert_eq!(ops("><").len(), 1);
+    }
+
+    #[test]
+    fn command_families_are_not_merged_across_each_other() {
+        // >+< must stay move 1, add 1, move -1.
+        let code = ops(">+<");
+        assert_eq!(code.len(), 16);
+        assert_eq!(code[0], Opcode::Move as u8);
+        assert_eq!(bytecode::read_i32(&code, 1), Some(1));
+        assert_eq!(code[5], Opcode::Add as u8);
+        assert_eq!(bytecode::read_i32(&code, 6), Some(1));
+        assert_eq!(code[10], Opcode::Move as u8);
+        assert_eq!(bytecode::read_i32(&code, 11), Some(-1));
+        assert_eq!(code[15], Opcode::Halt as u8);
+    }
+
+    #[test]
+    fn line_comments_are_skipped_entirely() {
+        let source = "\
+// +++ this whole line is ignored [ ] . ,
++++   // trailing comment with > < + -
+.";
+        let code = ops(source);
+        assert_eq!(bytecode::read_i32(&code, 1), Some(3));
+        assert_eq!(code[5], Opcode::Out as u8);
+    }
+
+    #[test]
+    fn comment_at_end_of_file_without_newline() {
+        let code = ops("+// no newline at the end");
+        assert_eq!(bytecode::read_i32(&code, 1), Some(1));
+    }
+
+    #[test]
+    fn multi_line_source_compiles_as_one_stream() {
+        let code = ops("+++\n[>+++<-]\n>.");
+        assert!(bytecode::verify(&code).is_ok());
+    }
+
+    #[test]
+    fn loops_get_resolved_targets() {
+        let code = ops("+[>+<-]");
+        assert!(bytecode::verify(&code).is_ok());
+        // jz sits right after the leading add.
+        assert_eq!(code[5], Opcode::Jz as u8);
+        let exit = bytecode::read_u32(&code, 6).unwrap() as usize;
+        assert_eq!(exit, code.len() - 1); // points at halt
+    }
+
+    #[test]
+    fn unbalanced_brackets_report_source_offsets() {
+        assert!(matches!(compile("["), Err(Error::UnmatchedOpen(0))));
+        assert!(matches!(compile("]"), Err(Error::UnmatchedClose(0))));
+        assert!(matches!(compile("+[>+"), Err(Error::UnmatchedOpen(1))));
+        // A bracket inside a comment must not count.
+        assert!(compile("// [\n+").is_ok());
+    }
+
+    #[test]
+    fn spans_track_folded_runs() {
+        let (code, spans) = compile_with_spans("+++>.").unwrap();
+        // add 3, move 1, out, halt
+        assert_eq!(spans.len(), 4);
+        assert_eq!(spans[0], 0); // first '+'
+        assert_eq!(spans[1], 3); // the '>'
+        assert_eq!(spans[2], 4); // the '.'
+        assert!(bytecode::verify(&code).is_ok());
+    }
+
+    #[test]
+    fn spans_skip_comments() {
+        let (_, spans) = compile_with_spans("// ignore me\n+.").unwrap();
+        assert_eq!(spans[0], 13); // the '+' after the newline
+    }
+
+    #[test]
+    fn register_arithmetic_folds_like_tape_arithmetic() {
+        let code = ops(&"{".repeat(65));
+        assert_eq!(code.len(), 6); // radd 65, halt
+        assert_eq!(code[0], Opcode::Radd as u8);
+        assert_eq!(bytecode::read_i32(&code, 1), Some(65));
+        assert_eq!(ops("{}").len(), 1); // nets to nothing
+    }
+
+    #[test]
+    fn tape_and_register_arithmetic_never_merge() {
+        // `{+` is two different units, so it must stay two instructions.
+        let code = ops("{+");
+        assert_eq!(code[0], Opcode::Radd as u8);
+        assert_eq!(code[5], Opcode::Add as u8);
+        assert_eq!(code.len(), 11);
+    }
+
+    #[test]
+    fn focus_runs_fold_modulo_four() {
+        // Four steps are the identity.
+        assert_eq!(ops("^^^^").len(), 1);
+        assert_eq!(ops("^v").len(), 1);
+        // Three steps forward is one step back.
+        let code = ops("^^^");
+        assert_eq!(code.len(), 4); // up, up, up, halt
+        assert!(code[..3].iter().all(|&b| b == Opcode::Up as u8));
+        // Five steps forward is one step forward.
+        let code = ops("^^^^^");
+        assert_eq!(code.len(), 2);
+        assert_eq!(code[0], Opcode::Up as u8);
+        // A single step back stays one `down`, never three `up`s.
+        let code = ops("v");
+        assert_eq!(code.len(), 2);
+        assert_eq!(code[0], Opcode::Down as u8);
+        // Two steps back stay two `down`s.
+        let code = ops("vv");
+        assert_eq!(code.len(), 3);
+        assert!(code[..2].iter().all(|&b| b == Opcode::Down as u8));
+        // Three steps back stays three `down`s: same net effect as one `up`,
+        // but the fold keeps the direction the source wrote.
+        let code = ops("vvv");
+        assert_eq!(code.len(), 4);
+        assert!(code[..3].iter().all(|&b| b == Opcode::Down as u8));
+    }
+
+    #[test]
+    fn focus_family_flushes_around_other_families() {
+        // `^+^` must not collapse into a single focus move.
+        let code = ops("^+^");
+        assert_eq!(code[0], Opcode::Up as u8);
+        assert_eq!(code[1], Opcode::Add as u8);
+        assert_eq!(code[6], Opcode::Up as u8);
+        assert_eq!(code.len(), 8);
+    }
+
+    #[test]
+    fn bridge_instructions_are_emitted_verbatim() {
+        let code = ops("@*:!");
+        assert_eq!(
+            &code[..4],
+            &[
+                Opcode::Load as u8,
+                Opcode::Store as u8,
+                Opcode::Addr as u8,
+                Opcode::Ind as u8,
+            ]
+        );
+        assert_eq!(code.len(), 5);
+    }
+
+    #[test]
+    fn brainfuck_fragments_compile_identically_under_any_focus() {
+        // The superset promise: `+++.` is the same bytecode wherever it sits.
+        let plain = ops("+++.");
+        let nested = ops("^{+++.*v}+++.");
+        let tail = &nested[nested.len() - plain.len()..];
+        assert_eq!(tail, &plain[..]);
+    }
+}

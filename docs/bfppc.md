@@ -1,0 +1,109 @@
+# bfppc — the compiler
+
+`bfppc` compiles Brainfuck source into a `.bff` bytecode container.
+
+## Usage
+
+```sh
+bfppc <INPUT.bf> [OUTPUT.bff]
+```
+
+## Options
+
+| Option                | Meaning                                  |
+| --------------------- | ---------------------------------------- |
+| `-o, --output <FILE>` | Output path, same as the positional form |
+| `-q, --quiet`         | Do not print the summary line            |
+| `-h, --help`          | Print help                               |
+| `-V, --version`       | Print version                            |
+
+## Output path
+
+The output defaults to the input path with a `.bff` extension:
+
+| Input          | Default output  |
+| -------------- | --------------- |
+| `hello.bf`     | `hello.bff`     |
+| `src/hello.bf` | `src/hello.bff` |
+| `hello`        | `hello.bff`     |
+
+Use `-` as the input to read source from stdin; the output then defaults to
+stdout.
+
+## Atomicity
+
+A failed compile writes nothing. The output file is only created once the
+bytecode is complete, so a syntax error never leaves a half-written `.bff`
+behind.
+
+## Examples
+
+```sh
+bfppc examples/hello.bf              # -> examples/hello.bff
+bfppc examples/hello.bf out.bff
+bfppc - < examples/hello.bf > hello.bff
+bfppc -q examples/hello.bf
+bfppc examples/registers.bf          # the register extension compiles too
+```
+
+## Summary line
+
+On success, `bfppc` prints one line to stderr:
+
+```
+bfppc: examples/hello.bff: 244 bytes of bytecode, 280 bytes total, bf++ 1.0.0
+```
+
+`-q` suppresses it.
+
+## What gets compiled
+
+Source is decoded once into a flat instruction stream. Runs of one command
+family fold into a single instruction, and loop targets are resolved by
+backpatching. The result is wrapped in a 36-byte header with the magic `BFC\0`,
+the compiler name and version, the bytecode length, and a CRC-32.
+
+### Four folding families
+
+| Family | Symbols | Folds into                | Bytes  |
+| ------ | ------- | ------------------------- | ------ |
+| add    | `+ -`   | `add i32`                 | 5      |
+| move   | `> <`   | `move i32`                | 5      |
+| radd   | `{ }`   | `radd i32`                | 5      |
+| focus  | `^ v`   | up to three `up` / `down` | 1 each |
+
+Families never merge across each other. `>+<` stays three instructions, and
+`{+` stays two — they target different units, so folding them would change the
+program.
+
+`^ v` folds modulo four: `^^^^` compiles to nothing, `^v` compiles to nothing,
+and a run keeps the direction the source wrote, so `vv` is two `down`s rather
+than six `up`s.
+
+### Cost of the extension
+
+| Source   | Bytecode            |
+| -------- | ------------------- |
+| 65 × `+` | `add 65` — 5 bytes  |
+| 65 × `{` | `radd 65` — 5 bytes |
+| `^`      | `up` — 1 byte       |
+| `@`      | `load` — 1 byte     |
+
+Register arithmetic folds exactly like tape arithmetic, so the two axes have the
+same code density. Only `radd` carries an operand; the other six extension
+instructions are single bytes.
+
+### Loops
+
+`[ ]` always tests the tape, so a register counter has to be stored to the tape
+before the loop and loaded back after it. The compiler does not rewrite that for
+you — it is a property of the instruction set, not a missed optimisation.
+
+See [format](format.md) for the source syntax, the instruction set, and the
+header layout.
+
+## See also
+
+- [bfpp](bfpp.md) — run the result
+- [bfppdbg](bfppdbg.md) — debug the result
+- [rfc](rfc.md) — why the instruction set looks like this
