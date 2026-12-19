@@ -142,6 +142,11 @@ bfpp -d -e '+[>+<-].'
 bfpp -d --symbols -e '+[>+<-].'
 bfpp examples/registers.bf | xxd          # -> 00000000: 41
 bfpp examples/indirect.bf | xxd           # -> 00000000: 03
+bfpp examples/decrement.bf                # -> 321
+bfpp examples/bitwise.bf | xxd            # -> 00000000: 080e 06f3
+bfpp examples/shift.bf | xxd              # -> 00000000: 1010 00
+bfpp examples/wide.bf | xxd               # -> 00000000: 342c
+bfpp examples/syscall.bf                  # -> hi
 bfpp -e '{{{{{{{{{{{{^{{{{{{{{{{v%&*.' | xxd   # 12 & 10 -> 0x08
 bfpp -d -e '%&%|%~%^%<%>%S%I%A%L%W'
 ```

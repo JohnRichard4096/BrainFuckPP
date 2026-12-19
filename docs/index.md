@@ -119,11 +119,31 @@ v.          print tape[0]   -> 3
 That is `examples/indirect.bf`. Addresses travel through `:` and `!`, values
 through `@` and `*`.
 
+## The examples
+
+Between them the files in `examples/` use every symbol the language has.
+`tests/examples.rs` enforces that, and checks each one against the output its
+comment claims.
+
+| File | Demonstrates | Output |
+| --- | --- | --- |
+| `hello.bf` | the eight Brainfuck commands | `Hello World!` |
+| `multiline.bf` | the same program split across lines | `Hello World!` |
+| `add.bf` | `,` and `.` inside a loop | `7` from `34` |
+| `echo.bf` | `[.,]` | echoes stdin |
+| `registers.bf` | `{ } ^ v @ *` | `A` |
+| `indirect.bf` | `: !` | `0x03` |
+| `decrement.bf` | `}` counting a register down | `321` |
+| `bitwise.bf` | `%& %\| %^ %~` | `08 0e 06 f3` |
+| `shift.bf` | `%< %>` | `10 10 00` |
+| `wide.bf` | `%W %L %I %A` | `34 2c` |
+| `syscall.bf` | `%S` write, then exit | `hi` |
+
 ## Hard limits worth knowing up front
 
-- **The addressable window is `0..=255`.** `:` faults when the head is past
-  255, and `!` can only jump inside that window. The tape itself may be longer;
-  `>` still reaches every cell.
+- **Two address windows.** `:` and `!` stop at `0..=255`; `%A` and `%I` reach
+  `0..=65535` through a register pair. The tape itself may be longer than either
+  window — `>` still reaches every cell.
 - **`^` has no direct form.** Reaching R3 from R0 costs three instructions.
   That is the price of a one-byte encoding.
 - **Registers cannot drive a loop directly.** `[ ]` always tests the tape, so a

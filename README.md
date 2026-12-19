@@ -79,6 +79,25 @@ Bitwise arithmetic needs no immediates — the second operand is a register:
 bfpp -e '{{{{{{{{{{{{^{{{{{{{{{{v%&*.' | xxd   # 12 & 10 -> 0x08
 ```
 
+## Examples
+
+The files in `examples/` cover every symbol the language has, and
+`tests/examples.rs` enforces both that coverage and each file's claimed output.
+
+| File | Demonstrates | Output |
+| --- | --- | --- |
+| `hello.bf` | the eight Brainfuck commands | `Hello World!` |
+| `multiline.bf` | the same program split across lines | `Hello World!` |
+| `add.bf` | `,` and `.` inside a loop | `7` from `34` |
+| `echo.bf` | `[.,]` | echoes stdin |
+| `registers.bf` | `{ } ^ v @ *` | `A` |
+| `indirect.bf` | `: !` | `0x03` |
+| `decrement.bf` | `}` counting a register down | `321` |
+| `bitwise.bf` | `%& %\| %^ %~` | `08 0e 06 f3` |
+| `shift.bf` | `%< %>` | `10 10 00` |
+| `wide.bf` | `%W %L %I %A` | `34 2c` |
+| `syscall.bf` | `%S` write, then exit | `hi` |
+
 Design rationale, including what was rejected and why, is in
 [CHANGELOG.md](CHANGELOG.md).
 

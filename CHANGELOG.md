@@ -23,6 +23,9 @@ version. The `.bff` container version is tracked separately — see
 - `Error::DanglingPrefix`, `Error::BadSelector`, `Error::UnknownSyscall`,
   `Error::SyscallBlockOutOfRange`, `Error::AddressOverflowWide`.
 - `MAX_TAPE` (65536) and `SYSCALL_BLOCK_SIZE` (8) constants.
+- Five examples — `decrement.bf`, `bitwise.bf`, `shift.bf`, `wide.bf`,
+  `syscall.bf` — so that `examples/` covers every symbol. `tests/examples.rs`
+  enforces the coverage and each file's claimed output.
 
 ### Changed
 
