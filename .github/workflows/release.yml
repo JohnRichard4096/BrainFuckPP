@@ -107,6 +107,14 @@ jobs:
         with:
           ref: ${{ env.RELEASE_TAG }}
 
+      # Git for Windows ships a POSIX `link` binary in usr/bin that shadows
+      # MSVC's link.exe when cargo is spawned from a Git Bash shell.
+      # Delete it so cargo picks up the real MSVC linker.
+      - name: Remove Git's POSIX link (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: rm -f /usr/bin/link.exe
+
       # The ARM64 MSVC linker is not on PATH by default on windows-latest.
       - name: Set up the ARM64 MSVC environment
         if: matrix.target == 'aarch64-pc-windows-msvc'
