@@ -5,7 +5,7 @@
 [![build](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![rust](https://img.shields.io/badge/rust-1.93%2B-orange)](https://github.com/JohnRichard4096/BrainFuckPP)
-[![version](https://img.shields.io/badge/version-1.1.0-informational)](https://github.com/JohnRichard4096/BrainFuckPP)
+[![version](https://img.shields.io/badge/version-1.2.0-informational)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![docs](https://img.shields.io/badge/docs-docs%2F-blueviolet)](docs/index.md)
 
 </div>
@@ -79,6 +79,21 @@ Bitwise arithmetic needs no immediates — the second operand is a register:
 bfpp -e '{{{{{{{{{{{{^{{{{{{{{{{v%&*.' | xxd   # 12 & 10 -> 0x08
 ```
 
+## Brainfuck compatibility mode
+
+`--compat` compiles the source as plain Brainfuck: every bf++ token is consumed
+and dropped, so the program runs as if the extension did not exist.
+
+```sh
+bfpp -e '+++{^@*:!v%&%S.'            # bf++: exits silently
+bfpp --compat -e '+++{^@*:!v%&%S.'   # plain Brainfuck: prints 0x03
+```
+
+A `%` token is dropped whole, so `%<` does not become `<`. Comments are lexical
+rather than semantic, so `//` still swallows its line. The compiled bytecode
+uses only opcodes `0x00`–`0x06`, so `bfppc --compat` writes a format-1 container
+that any 1.x runner can read.
+
 ## Examples
 
 The files in `examples/` cover every symbol the language has, and
@@ -97,6 +112,16 @@ The files in `examples/` cover every symbol the language has, and
 | `shift.bf` | `%< %>` | `10 10 00` |
 | `wide.bf` | `%W %L %I %A` | `34 2c` |
 | `syscall.bf` | `%S` write, then exit | `hi` |
+
+`examples/bf/` holds original Brainfuck instead — programs that run on any
+implementation. Their comments contain no command characters, so even a
+compiler without comment syntax sees a no-op line.
+
+| File | Demonstrates | Output |
+| --- | --- | --- |
+| `bf/hello.bf` | the classic seven-loop hello world | `Hello World!` |
+| `bf/cat.bf` | `,[.,]` | echoes stdin |
+| `bf/reverse.bf` | `>,[>,]<[.<]` | `cba` from `abc` |
 
 Design rationale, including what was rejected and why, is in
 [CHANGELOG.md](CHANGELOG.md).

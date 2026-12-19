@@ -498,3 +498,103 @@ fn a_stray_prefix_is_a_compile_error() {
     let text = String::from_utf8_lossy(&out.stderr);
     assert!(text.contains("selector"), "{text}");
 }
+
+#[test]
+fn compat_mode_runs_a_bfpp_program_as_plain_brainfuck() {
+    // In bf++ this exits silently; in compat mode the extension is dropped and
+    // the remaining `+++.` prints 3.
+    let out = bfpp()
+        .arg("--compat")
+        .arg("-e")
+        .arg("+++{^@*:!v%&%S.")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, vec![3]);
+}
+
+#[test]
+fn compat_mode_compiles_to_primitive_opcodes_only() {
+    let bff = temp_file("compat.bff");
+    let out = bfppc()
+        .arg("--compat")
+        .arg(example("registers.bf"))
+        .arg("-o")
+        .arg(&bff)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+
+    // The register program collapses to just `out` and `halt`.
+    let listing = bfpp().arg("-d").arg(&bff).output().unwrap();
+    let text = String::from_utf8_lossy(&listing.stdout);
+    assert!(text.contains("out"), "{text}");
+    assert!(text.contains("halt"), "{text}");
+    assert!(!text.contains("radd"), "{text}");
+    assert!(!text.contains("store"), "{text}");
+    let _ = std::fs::remove_file(&bff);
+}
+
+#[test]
+fn compat_mode_is_ignored_for_a_compiled_file() {
+    let bff = temp_file("compat-note.bff");
+    let built = bfppc()
+        .arg(example("hello.bf"))
+        .arg("-o")
+        .arg(&bff)
+        .output()
+        .unwrap();
+    assert!(built.status.success());
+
+    let out = bfpp().arg("--compat").arg(&bff).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"Hello World!\n");
+    let note = String::from_utf8_lossy(&out.stderr);
+    assert!(note.contains("no effect"), "{note}");
+    let _ = std::fs::remove_file(&bff);
+}
+
+#[test]
+fn compat_mode_writes_a_format_1_container() {
+    // A Brainfuck-dialect program uses nothing past 0x06, so the file is
+    // honestly a format-1 container and any 1.x runner can read it.
+    let compat = temp_file("compat-v1.bff");
+    let full = temp_file("compat-v2.bff");
+
+    assert!(
+        bfppc()
+            .arg("--compat")
+            .arg(example("registers.bf"))
+            .arg("-o")
+            .arg(&compat)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(
+        bfppc()
+            .arg(example("registers.bf"))
+            .arg("-o")
+            .arg(&full)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    let version = |path: &PathBuf| {
+        let blob = std::fs::read(path).unwrap();
+        u16::from_le_bytes([blob[4], blob[5]])
+    };
+    assert_eq!(version(&compat), 1);
+    assert_eq!(version(&full), 2);
+
+    // And the lower version still runs.
+    let out = bfpp().arg(&compat).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, vec![0]);
+
+    let _ = std::fs::remove_file(&compat);
+    let _ = std::fs::remove_file(&full);
+}

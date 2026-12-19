@@ -6,7 +6,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use bfpp::{compile, format};
+use bfpp::{Dialect, compile_in, format};
 
 const USAGE: &str = "\
 bfppc — bf++ compiler: Brainfuck source to .bff
@@ -22,6 +22,8 @@ ARGS:
 OPTIONS:
     -o, --output <FILE>   Output path, same as the positional form
     -q, --quiet           Do not print the summary line
+        --compat          Brainfuck compatibility: drop every bf++ token, so
+                          the bytecode uses only opcodes 0x00-0x06
     -h, --help            Print this help
     -V, --version         Print version
 
@@ -46,6 +48,7 @@ struct Args {
     input: String,
     output: Option<String>,
     quiet: bool,
+    compat: bool,
 }
 
 fn main() -> ExitCode {
@@ -77,6 +80,7 @@ fn parse_args(argv: Vec<String>) -> Result<Cli, String> {
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
     let mut quiet = false;
+    let mut compat = false;
     let mut positional_only = false;
     let mut it = argv.into_iter().skip(1);
 
@@ -91,6 +95,7 @@ fn parse_args(argv: Vec<String>) -> Result<Cli, String> {
             "-h" | "--help" => return Ok(Cli::Help),
             "-V" | "--version" => return Ok(Cli::Version),
             "-q" | "--quiet" => quiet = true,
+            "--compat" => compat = true,
             "-o" | "--output" => {
                 let value = it.next().ok_or("--output needs a value")?;
                 if output.is_some() {
@@ -110,6 +115,7 @@ fn parse_args(argv: Vec<String>) -> Result<Cli, String> {
         input,
         output,
         quiet,
+        compat,
     }))
 }
 
@@ -142,8 +148,20 @@ fn run(args: Args) -> Result<(), String> {
         String::from_utf8_lossy(&bytes).into_owned()
     };
 
-    let code = compile(&source).map_err(|e| e.to_string())?;
-    let blob = format::encode(&code);
+    let dialect = if args.compat {
+        Dialect::Brainfuck
+    } else {
+        Dialect::Bfpp
+    };
+    let code = compile_in(&source, dialect).map_err(|e| e.to_string())?;
+    // A Brainfuck-dialect program uses nothing beyond 0x00-0x06, so the file is
+    // honestly a format-1 container and any 1.x runner can read it.
+    let version = if args.compat {
+        1
+    } else {
+        format::FORMAT_VERSION
+    };
+    let blob = format::encode_with_version(&code, version);
 
     let output = args.output.unwrap_or_else(|| {
         if args.input == "-" {

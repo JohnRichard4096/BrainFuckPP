@@ -29,7 +29,7 @@ pub mod tape;
 pub mod vm;
 
 pub use bytecode::{Opcode, decode_at, disassemble, loop_frames_at, scan_loops, verify};
-pub use compiler::{compile, compile_with_spans};
+pub use compiler::{Dialect, compile, compile_in, compile_with_spans, compile_with_spans_in};
 pub use debugger::{Breakpoint, DebugInfo, Debugger};
 pub use fault::Fault;
 pub use format::{FormatError, Header, decode, encode};

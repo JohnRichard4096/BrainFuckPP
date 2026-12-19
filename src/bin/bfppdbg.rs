@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use bfpp::bytecode::{Opcode, loop_frames_at};
 use bfpp::debugger::{Debugger, decode_at};
 use bfpp::vm::StepOutcome;
-use bfpp::{Config, format};
+use bfpp::{Config, Dialect, format};
 
 use rustyline::DefaultEditor;
 use rustyline::error::ReadlineError;
@@ -23,10 +23,13 @@ const USAGE: &str = "\
 bfppdbg — bf++ debugger
 
 USAGE:
-    bfppdbg <FILE.bf|FILE.bff>
+    bfppdbg [--compat] <FILE.bf|FILE.bff>
 
 Loads source (compiled with debug info) or a .bff container and drops into a
 REPL. Type 'help' inside for the command list.
+
+OPTIONS:
+    --compat    Brainfuck compatibility: drop every bf++ token before running
 ";
 
 const HELP: &str = "\
@@ -500,13 +503,14 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let Some(path) = args.first() else {
+    let compat = args.iter().any(|a| a == "--compat");
+    let Some(path) = args.iter().find(|a| a.as_str() != "--compat") else {
         eprintln!("bfppdbg: no input file\n");
         eprint!("{USAGE}");
         return ExitCode::FAILURE;
     };
 
-    match run(path) {
+    match run(path, compat) {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
             eprintln!("bfppdbg: {msg}");
@@ -515,14 +519,23 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(path: &str) -> Result<(), String> {
+fn run(path: &str, compat: bool) -> Result<(), String> {
     let bytes = fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
 
+    let dialect = if compat {
+        Dialect::Brainfuck
+    } else {
+        Dialect::Bfpp
+    };
+
     let dbg = if bytes.starts_with(&format::MAGIC) {
+        if compat {
+            eprintln!("bfppdbg: note: --compat has no effect on a compiled .bff file");
+        }
         Debugger::from_bytecode(&bytes, Config::default()).map_err(|e| e.to_string())?
     } else {
         let text = String::from_utf8_lossy(&bytes);
-        Debugger::from_source(&text, Config::default()).map_err(|e| e.to_string())?
+        Debugger::from_source_in(&text, dialect, Config::default()).map_err(|e| e.to_string())?
     };
 
     let mut repl = Repl { dbg };

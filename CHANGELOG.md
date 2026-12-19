@@ -6,6 +6,41 @@ All notable changes to bf++ are recorded here. The format follows
 version. The `.bff` container version is tracked separately — see
 [Versioning](#versioning).
 
+## [1.2.0] — 2026-12-19
+
+### Added
+
+- **Brainfuck compatibility mode.** `Dialect::Brainfuck`, plus `compile_in`,
+  `compile_with_spans_in`, `run_source_in` and `Debugger::from_source_in`. The
+  three binaries take `--compat`. Every bf++ token is consumed and dropped, so
+  the program runs as plain Brainfuck and the bytecode uses only `0x00`–`0x06`.
+- **`examples/bf/`** — original Brainfuck (`hello`, `cat`, `reverse`), written
+  so that even the comments contain no command characters. `tests/examples.rs`
+  checks they compile to the same bytecode in both dialects.
+- `format::encode_with_version`, so a caller can claim a lower container
+  version when the bytecode really is a subset of it.
+
+### Changed
+
+- `bfppc --compat` writes `FORMAT_VERSION` `1` instead of `2`. A
+  Brainfuck-dialect program emits nothing past `0x06`, so the lower claim is
+  honest and any 1.x runner can read the file. The compiler version in the
+  header still says `1.2.0`; the two axes stay independent.
+- `--compat` on a `.bff` input prints a note and changes nothing — the bytecode
+  is already fixed.
+
+### Design notes
+
+- **A `%` token is dropped whole.** `%<` does not become `<`. Dropping only the
+  prefix would silently turn a shift into a pointer move, which is the kind of
+  bug that reads as a compiler fault rather than a dialect one.
+- **Comments are lexical, not semantic.** `//` still swallows its line in the
+  Brainfuck dialect. The dialect changes which commands are recognised, not how
+  the source is cut into tokens. Removing comment syntax would make text the
+  author meant as a comment start executing, which is the worse failure.
+- **A stray `%` is noise, not an error, in this dialect.** Compatibility mode
+  should not produce bf++-specific diagnostics.
+
 ## [1.1.0] — 2026-12-19
 
 ### Added
@@ -121,5 +156,6 @@ major at `1`; a 1.0.0 build reading a 1.1.0 file passes the compiler check
 (minor differs, accepted with a note) and is then stopped by the format version,
 which is the check that actually describes the instruction set.
 
+[1.2.0]: https://github.com/JohnRichard4096/BrainFuckPP/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/JohnRichard4096/BrainFuckPP/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JohnRichard4096/BrainFuckPP/releases/tag/v1.0.0

@@ -15,9 +15,34 @@
 //! token rather than the character. A `%` with no selector after it is a
 //! compile error — the first character in the language that can fail to
 //! compile instead of being ignored.
+//!
+//! [`Dialect::Brainfuck`] turns the extension off: every extension token is
+//! consumed and dropped, so the program runs as plain Brainfuck. Comments are
+//! lexical rather than semantic, so `//` still swallows its line in both
+//! dialects.
 
 use crate::Error;
 use crate::bytecode::{self, Opcode};
+
+/// Which commands the compiler recognises.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Dialect {
+    /// bf++: Brainfuck plus the register, bitwise, syscall and wide-address
+    /// extensions.
+    #[default]
+    Bfpp,
+    /// Plain Brainfuck. Every extension token is consumed and dropped, so the
+    /// result uses only opcodes `0x00`–`0x06`.
+    Brainfuck,
+}
+
+/// Whether a byte starts a bf++ extension token.
+fn is_extension(byte: u8) -> bool {
+    matches!(
+        byte,
+        b'{' | b'}' | b'^' | b'v' | b'@' | b'*' | b':' | b'!' | b'%'
+    )
+}
 
 /// Compile Brainfuck source into bytecode.
 ///
@@ -26,7 +51,20 @@ use crate::bytecode::{self, Opcode};
 /// assert_eq!(code.len(), 7); // add 3 (5 bytes), out (1), halt (1)
 /// ```
 pub fn compile(source: &str) -> Result<Vec<u8>, Error> {
-    compile_with_spans(source).map(|(code, _)| code)
+    compile_in(source, Dialect::Bfpp)
+}
+
+/// Compile in a specific dialect.
+///
+/// ```
+/// use bfpp::compiler::{compile_in, Dialect};
+///
+/// // The extension is dropped, so this is just `+++.`
+/// let plain = compile_in("+++{^@*:!v%&%S.", Dialect::Brainfuck).unwrap();
+/// assert_eq!(plain, compile_in("+++.", Dialect::Brainfuck).unwrap());
+/// ```
+pub fn compile_in(source: &str, dialect: Dialect) -> Result<Vec<u8>, Error> {
+    compile_with_spans_in(source, dialect).map(|(code, _)| code)
 }
 
 /// Compile and also return, for every instruction, the byte offset in the
@@ -39,7 +77,15 @@ pub fn compile(source: &str) -> Result<Vec<u8>, Error> {
 /// assert_eq!(spans[1], 1);
 /// ```
 pub fn compile_with_spans(source: &str) -> Result<(Vec<u8>, Vec<usize>), Error> {
-    Compiler::new().run(source)
+    compile_with_spans_in(source, Dialect::Bfpp)
+}
+
+/// Compile in a specific dialect, keeping the source spans.
+pub fn compile_with_spans_in(
+    source: &str,
+    dialect: Dialect,
+) -> Result<(Vec<u8>, Vec<usize>), Error> {
+    Compiler::new(dialect).run(source)
 }
 
 /// Which unit a run of commands is aimed at.
@@ -70,6 +116,7 @@ struct LoopFrame {
 }
 
 struct Compiler {
+    dialect: Dialect,
     code: Vec<u8>,
     loops: Vec<LoopFrame>,
     pending: Pending,
@@ -83,8 +130,9 @@ struct Compiler {
 }
 
 impl Compiler {
-    fn new() -> Self {
+    fn new(dialect: Dialect) -> Self {
         Compiler {
+            dialect,
             code: Vec::new(),
             loops: Vec::new(),
             pending: Pending::None,
@@ -106,6 +154,19 @@ impl Compiler {
                 while i < bytes.len() && bytes[i] != b'\n' {
                     i += 1;
                 }
+                continue;
+            }
+
+            // In Brainfuck mode an extension token is consumed and dropped, so
+            // the program runs as if the extension did not exist. `%` carries a
+            // selector, and both halves go together: dropping only the prefix
+            // would turn `%<` into a move.
+            if self.dialect == Dialect::Brainfuck && is_extension(byte) {
+                i += if byte == b'%' && i + 1 < bytes.len() {
+                    2
+                } else {
+                    1
+                };
                 continue;
             }
 
@@ -559,5 +620,73 @@ mod tests {
         let plain = ops("++++++++[>++++<-]>.");
         let noisy = ops("^^vv++++++++[>++++<-]^^vv>.");
         assert_eq!(plain, noisy);
+    }
+    fn opcodes(code: &[u8]) -> Vec<Opcode> {
+        let mut out = Vec::new();
+        let mut pc = 0;
+        while pc < code.len() {
+            let (op, _, next) = bytecode::decode_at(code, pc).expect("decode");
+            out.push(op);
+            pc = next;
+        }
+        out
+    }
+
+    #[test]
+    fn brainfuck_dialect_drops_every_extension_token() {
+        let noisy = "+++{^@*:!v%&%S.";
+        let plain = "+++.";
+        assert_eq!(
+            compile_in(noisy, Dialect::Brainfuck).unwrap(),
+            compile_in(plain, Dialect::Brainfuck).unwrap()
+        );
+        // The same source means something else in the bf++ dialect.
+        assert_ne!(
+            compile_in(noisy, Dialect::Brainfuck).unwrap(),
+            compile_in(noisy, Dialect::Bfpp).unwrap()
+        );
+    }
+
+    #[test]
+    fn brainfuck_dialect_drops_the_whole_percent_token() {
+        // `%<` is one token, so both halves go. Dropping only the prefix would
+        // leave a `<` and move the head back.
+        let code = compile_in(">+%<.", Dialect::Brainfuck).unwrap();
+        assert_eq!(
+            opcodes(&code),
+            vec![Opcode::Move, Opcode::Add, Opcode::Out, Opcode::Halt]
+        );
+        assert_eq!(bytecode::read_i32(&code, 1), Some(1));
+    }
+
+    #[test]
+    fn brainfuck_dialect_keeps_comments() {
+        // Comments are lexical, not semantic: `//` still swallows its line.
+        assert_eq!(
+            compile_in("+++// +++\n.", Dialect::Brainfuck).unwrap(),
+            compile_in("+++.", Dialect::Brainfuck).unwrap()
+        );
+    }
+
+    #[test]
+    fn brainfuck_dialect_tolerates_a_dangling_prefix() {
+        // A stray `%` is a bf++ error, but in Brainfuck mode it is just noise.
+        assert!(compile_in("+++%", Dialect::Brainfuck).is_ok());
+        assert!(matches!(
+            compile_in("+++%", Dialect::Bfpp),
+            Err(Error::DanglingPrefix(3))
+        ));
+    }
+
+    #[test]
+    fn brainfuck_dialect_emits_only_primitive_opcodes() {
+        let source = "+++{^@*:!v%&%|%~%^%<%>%S%I%A%L%W[>+<-]>.";
+        let code = compile_in(source, Dialect::Brainfuck).unwrap();
+        for op in opcodes(&code) {
+            assert!(
+                (op as u8) <= Opcode::Jnz as u8,
+                "{op:?} is not a Brainfuck primitive"
+            );
+        }
     }
 }

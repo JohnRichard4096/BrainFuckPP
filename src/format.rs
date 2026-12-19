@@ -137,6 +137,15 @@ pub fn crc32(data: &[u8]) -> u32 {
 
 /// Wrap bytecode in a `.bff` container.
 pub fn encode(code: &[u8]) -> Vec<u8> {
+    encode_with_version(code, FORMAT_VERSION)
+}
+
+/// Wrap bytecode in a `.bff` container, claiming a specific format version.
+///
+/// Only lower the version when the bytecode really is a subset of that
+/// version's instruction set — `bfppc --compat` does exactly that, since a
+/// Brainfuck-dialect program uses nothing beyond `0x00`–`0x06`.
+pub fn encode_with_version(code: &[u8], version: u16) -> Vec<u8> {
     let (major, minor, patch) = compiler_version();
 
     let mut name = [0u8; NAME_FIELD];
@@ -146,7 +155,7 @@ pub fn encode(code: &[u8]) -> Vec<u8> {
 
     let mut out = Vec::with_capacity(HEADER_SIZE + code.len());
     out.extend_from_slice(&MAGIC);
-    out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+    out.extend_from_slice(&version.to_le_bytes());
     out.extend_from_slice(&name);
     out.extend_from_slice(&major.to_le_bytes());
     out.extend_from_slice(&minor.to_le_bytes());

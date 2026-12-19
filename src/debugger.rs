@@ -63,7 +63,16 @@ pub struct Debugger {
 impl Debugger {
     /// Build a debugger from source, keeping the spans needed by `list`.
     pub fn from_source(source: &str, config: Config) -> Result<Self, Error> {
-        let (code, spans) = crate::compile_with_spans(source)?;
+        Self::from_source_in(source, crate::Dialect::Bfpp, config)
+    }
+
+    /// Build a debugger from source compiled in a specific dialect.
+    pub fn from_source_in(
+        source: &str,
+        dialect: crate::Dialect,
+        config: Config,
+    ) -> Result<Self, Error> {
+        let (code, spans) = crate::compile_with_spans_in(source, dialect)?;
         Ok(Self::new(code, spans, Some(source.to_string()), config))
     }
 

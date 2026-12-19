@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-use bfpp::{Config, Vm, compile, disassemble, format};
+use bfpp::{Config, Dialect, Vm, compile_in, disassemble, format};
 
 const USAGE: &str = "\
 bfpp — bf++ runner: compile or run Brainfuck
@@ -26,6 +26,8 @@ OPTIONS:
     -s, --tape-size <N>    Initial number of cells [default: 30000]
         --no-eof-clear     Leave the cell untouched on input EOF
                            (default zeroes it)
+        --compat           Brainfuck compatibility: drop every bf++ token,
+                           so the program runs as plain Brainfuck
     -h, --help             Print this help
     -V, --version          Print version
 
@@ -85,6 +87,7 @@ struct Args {
     config: Config,
     disassemble: bool,
     symbols: bool,
+    compat: bool,
 }
 
 fn main() -> ExitCode {
@@ -117,6 +120,7 @@ fn parse_args(argv: Vec<String>) -> Result<Cli, String> {
     let mut source: Option<Source> = None;
     let mut disassemble = false;
     let mut symbols = false;
+    let mut compat = false;
     let mut positional_only = false;
     let mut it = argv.into_iter().skip(1);
 
@@ -157,6 +161,7 @@ fn parse_args(argv: Vec<String>) -> Result<Cli, String> {
                 config.tape_size = n;
             }
             "--no-eof-clear" => config.eof_clears_cell = false,
+            "--compat" => compat = true,
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown option {other:?}"));
             }
@@ -170,6 +175,7 @@ fn parse_args(argv: Vec<String>) -> Result<Cli, String> {
         config,
         disassemble,
         symbols,
+        compat,
     }))
 }
 
@@ -201,7 +207,15 @@ fn run(args: Args) -> Result<ExitCode, String> {
         }
     };
 
-    let code = load_code(&bytes)?;
+    let dialect = if args.compat {
+        Dialect::Brainfuck
+    } else {
+        Dialect::Bfpp
+    };
+    if args.compat && bytes.starts_with(&format::MAGIC) {
+        eprintln!("bfpp: note: --compat has no effect on a compiled .bff file");
+    }
+    let code = load_code(&bytes, dialect)?;
 
     if args.disassemble {
         if args.symbols {
@@ -261,10 +275,10 @@ fn disassemble_symbols(code: &[u8]) -> String {
 
 /// Turn raw input into bytecode: either unwrap a `.bff` container or compile
 /// the bytes as source.
-fn load_code(bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn load_code(bytes: &[u8], dialect: Dialect) -> Result<Vec<u8>, String> {
     if !bytes.starts_with(&format::MAGIC) {
         let text = String::from_utf8_lossy(bytes);
-        return compile(&text).map_err(|e| e.to_string());
+        return compile_in(&text, dialect).map_err(|e| e.to_string());
     }
 
     let (header, code) = format::decode(bytes).map_err(|e| e.to_string())?;

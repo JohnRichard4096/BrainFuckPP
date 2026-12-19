@@ -515,7 +515,18 @@ pub fn run_source<R: Read, W: Write>(
     input: &mut R,
     output: &mut W,
 ) -> Result<u64, Fault> {
-    let code = crate::compile(source).map_err(Fault::bare)?;
+    run_source_in(source, crate::Dialect::Bfpp, config, input, output)
+}
+
+/// Compile in a specific dialect, then run.
+pub fn run_source_in<R: Read, W: Write>(
+    source: &str,
+    dialect: crate::Dialect,
+    config: Config,
+    input: &mut R,
+    output: &mut W,
+) -> Result<u64, Fault> {
+    let code = crate::compile_in(source, dialect).map_err(Fault::bare)?;
     let mut vm = Vm::new(code, config);
     vm.run(input, output)?;
     Ok(vm.steps())
