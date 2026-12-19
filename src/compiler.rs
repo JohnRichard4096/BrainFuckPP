@@ -182,10 +182,11 @@ impl Compiler {
             family: pending_family,
             delta: pending_delta,
         } = &mut self.pending
-            && *pending_family == family {
-                *pending_delta += delta;
-                return;
-            }
+            && *pending_family == family
+        {
+            *pending_delta += delta;
+            return;
+        }
 
         self.flush();
         self.pending = Pending::Run { family, delta };

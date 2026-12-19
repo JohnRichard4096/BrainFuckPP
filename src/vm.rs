@@ -137,9 +137,10 @@ impl Vm {
         output: &mut W,
     ) -> Result<StepOutcome, Fault> {
         if let Some(limit) = self.config.max_steps
-            && self.steps >= limit {
-                return Err(self.fault(Error::StepLimitExceeded(limit)));
-            }
+            && self.steps >= limit
+        {
+            return Err(self.fault(Error::StepLimitExceeded(limit)));
+        }
         self.steps += 1;
 
         let byte = match self.code.get(self.pc) {

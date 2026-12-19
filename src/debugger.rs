@@ -296,10 +296,11 @@ impl Debugger {
             let pc = self.vm.pc();
 
             if let Some(target) = self.temp_break
-                && pc == target {
-                    self.temp_break = None;
-                    return Ok(());
-                }
+                && pc == target
+            {
+                self.temp_break = None;
+                return Ok(());
+            }
 
             if let Some(bp) = self.breakpoint_at(pc) {
                 let msg = format!("Breakpoint {} at {:#06x}\n", bp.id, bp.addr);
