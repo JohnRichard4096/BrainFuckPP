@@ -58,6 +58,27 @@ Anything else is ignored, **except a stray `%`**: a `%` with no selector after
 it, or with a selector that is not in the table, is a compile error. That is the
 only way source can fail to compile.
 
+### Dialects
+
+The compiler has two dialects, selected at compile time.
+
+| Dialect | Recognises |
+| ------- | ---------- |
+| `Bfpp` | all twenty-eight symbols — the default |
+| `Brainfuck` | the eight Brainfuck commands, plus `//` |
+
+In the `Brainfuck` dialect every extension token is consumed and dropped, so the
+program runs as plain Brainfuck and the bytecode uses only opcodes `0x00`–`0x06`.
+Two rules make that safe:
+
+- A `%` token is dropped whole. `%<` does not become `<`, because dropping only
+  the prefix would silently turn a shift into a move.
+- Comments are lexical rather than semantic, so `//` still swallows its line.
+  That is the one carry-over from bf++, and it is deliberate: removing it would
+  make text the author meant as a comment start executing.
+
+A stray `%` is a compile error in `Bfpp` and mere noise in `Brainfuck`.
+
 ### State
 
 | State     | Initial     | Notes                                     |
@@ -262,8 +283,15 @@ is the check that actually matters.
 
 Recompile with [`bfppc`](bfppc.md) when a file is refused.
 
+One case writes a lower version on purpose: `bfppc --compat` compiles in the
+Brainfuck dialect, which emits nothing past `0x06`, so the file is honestly a
+format-1 container and any 1.x runner can read it. The compiler version in the
+header still says `1.2.0`; the two axes are independent.
+
 ### History
 
+- `1.2.0` — no new opcodes. Brainfuck compatibility mode, and `bfppc --compat`
+  writes `FORMAT_VERSION` `1` because that dialect emits nothing past `0x06`.
 - `1.1.0` — bitwise operations, the `%S` syscall trap, and wide addressing:
   `and`, `or`, `not`, `xor`, `shl`, `shr`, `syscall`, `indw`, `addrw`, `loadw`,
   `storew`. `FORMAT_VERSION` 1 → 2.

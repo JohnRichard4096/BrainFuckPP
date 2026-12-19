@@ -10,12 +10,27 @@ bfppc <INPUT.bf> [OUTPUT.bff]
 
 ## Options
 
-| Option                | Meaning                                  |
-| --------------------- | ---------------------------------------- |
-| `-o, --output <FILE>` | Output path, same as the positional form |
-| `-q, --quiet`         | Do not print the summary line            |
-| `-h, --help`          | Print help                               |
-| `-V, --version`       | Print version                            |
+| Option                | Meaning                                           |
+| --------------------- | ------------------------------------------------- |
+| `-o, --output <FILE>` | Output path, same as the positional form          |
+| `-q, --quiet`         | Do not print the summary line                     |
+| `--compat`            | Compile as plain Brainfuck: drop every bf++ token |
+| `-h, --help`          | Print help                                        |
+| `-V, --version`       | Print version                                     |
+
+## Compatibility mode
+
+`--compat` compiles in the Brainfuck dialect: every bf++ token is consumed and
+dropped, so the program runs as plain Brainfuck.
+
+```sh
+bfppc --compat examples/registers.bf -o plain.bff
+```
+
+The result uses only opcodes `0x00`–`0x06`, so the container is written with
+`FORMAT_VERSION` `1` rather than `2`. That is not a downgrade of the tool — it
+is an honest label, and it means any 1.x runner can read the file. The compiler
+version in the header still says `1.2.0`; the two axes are independent.
 
 ## Output path
 
@@ -51,7 +66,7 @@ bfppc examples/registers.bf          # the register extension compiles too
 On success, `bfppc` prints one line to stderr:
 
 ```
-bfppc: examples/hello.bff: 244 bytes of bytecode, 280 bytes total, bf++ 1.1.0
+bfppc: examples/hello.bff: 244 bytes of bytecode, 280 bytes total, bf++ 1.2.0
 ```
 
 `-q` suppresses it.

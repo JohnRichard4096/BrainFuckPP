@@ -5,11 +5,15 @@
 ## Usage
 
 ```sh
-bfppdbg <FILE.bf|FILE.bff>
+bfppdbg [--compat] <FILE.bf|FILE.bff>
 ```
 
 Source files are compiled with debug info, so `list` can show the original
 lines. `.bff` files carry no debug info, and `list` says so.
+
+`--compat` compiles the source as plain Brainfuck, dropping every bf++ token, so
+you can step through what the program does without the extension. It has no
+effect on a `.bff` file, which is already compiled.
 
 ## Commands
 

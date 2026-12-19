@@ -20,6 +20,7 @@ bfpp [OPTIONS] -e <CODE>
 | `-n, --max-steps <N>` | Abort after N executed instructions                          |
 | `-s, --tape-size <N>` | Initial cell count (default 30000)                           |
 | `--no-eof-clear`      | On input EOF, leave the cell untouched instead of zeroing it |
+| `--compat`            | Brainfuck compatibility: drop every bf++ token               |
 | `-h, --help`          | Print help                                                   |
 | `-V, --version`       | Print version                                                |
 
@@ -88,6 +89,30 @@ so a wide pointer can be spilled and reloaded without widening the registers.
 `!` and `%I` both grow the tape when the target is past the end, matching what
 `>` does. The tape never grows past 65536 cells, because no address can reach
 further.
+
+### Compatibility mode
+
+`--compat` compiles the source as plain Brainfuck: every bf++ token is consumed
+and dropped, so the program runs as if the extension did not exist.
+
+```sh
+bfpp -e '+++{^@*:!v%&%S.'            # bf++: exits silently
+bfpp --compat -e '+++{^@*:!v%&%S.'   # plain Brainfuck: prints 0x03
+```
+
+Two details worth knowing:
+
+- A `%` token is dropped whole. `%<` does not become `<`, because dropping only
+  the prefix would silently turn a shift into a move.
+- Comments are lexical, not semantic, so `//` still swallows its line. That is
+  the one carry-over from bf++, and it is deliberate: removing it would make
+  text the author meant as a comment start executing.
+
+A stray `%` is not an error in this mode — it is noise, like any other
+unrecognised byte.
+
+`--compat` has no effect on a `.bff` file, which is already compiled; `bfpp`
+prints a note and runs the bytecode as it is.
 
 ### Syscalls
 

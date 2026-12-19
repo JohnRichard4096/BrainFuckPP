@@ -20,12 +20,12 @@ Re-exported at the crate root:
 
 ```rust
 pub use bytecode::{decode_at, disassemble, loop_frames_at, scan_loops, verify, Opcode};
-pub use compiler::{compile, compile_with_spans};
+pub use compiler::{Dialect, compile, compile_in, compile_with_spans, compile_with_spans_in};
 pub use debugger::{Breakpoint, DebugInfo, Debugger};
 pub use fault::Fault;
-pub use format::{decode, encode, FormatError, Header};
+pub use format::{decode, encode, encode_with_version, FormatError, Header};
 pub use tape::Tape;
-pub use vm::{run_source, Config, StepOutcome, Vm};
+pub use vm::{run_source, run_source_in, Config, StepOutcome, Vm};
 ```
 
 ## `bfpp::Error`
@@ -131,13 +131,32 @@ not check `ind`, which has no static target.
 
 ```rust
 pub fn compile(source: &str) -> Result<Vec<u8>, Error>;
+pub fn compile_in(source: &str, dialect: Dialect) -> Result<Vec<u8>, Error>;
 pub fn compile_with_spans(source: &str) -> Result<(Vec<u8>, Vec<usize>), Error>;
+pub fn compile_with_spans_in(
+    source: &str,
+    dialect: Dialect,
+) -> Result<(Vec<u8>, Vec<usize>), Error>;
 ```
 
 `compile_with_spans` also returns, for every emitted instruction, the byte
 offset in the source it came from. The debugger uses it for `list`. The two
 vectors are parallel: `spans[n]` is the source offset of the `n`-th instruction
 in `code`.
+
+### `Dialect`
+
+```rust
+pub enum Dialect {
+    Bfpp,       // default: all twenty-eight symbols
+    Brainfuck,  // plain Brainfuck: extension tokens are dropped
+}
+```
+
+In `Brainfuck`, every extension token is consumed and dropped, so the bytecode
+uses only opcodes `0x00`–`0x06`. A `%` token is dropped whole, and `//` still
+swallows its line — comments are lexical, not semantic. A stray `%` is noise
+rather than an error in this dialect.
 
 ## `bfpp::vm`
 
@@ -192,6 +211,18 @@ pub fn run_source<R: Read, W: Write>(
 
 Compile and run in one call, returning the step count.
 
+```rust
+pub fn run_source_in<R: Read, W: Write>(
+    source: &str,
+    dialect: Dialect,
+    config: Config,
+    input: &mut R,
+    output: &mut W,
+) -> Result<u64, Fault>;
+```
+
+`run_source_in` is the same with an explicit dialect.
+
 ## `bfpp::tape`
 
 | Method                                 | Effect                                                       |
@@ -243,8 +274,14 @@ tape window with a `^` marker, and any loop frames.
 | `HEADER_SIZE`                                             | `36`                                             |
 | `compiler_version()`                                      | `(major, minor, patch)` from `CARGO_PKG_VERSION` |
 | `crc32(data)`                                             | CRC-32                                           |
-| `encode(code) -> Vec<u8>`                                 | bytecode → `.bff`                                |
+| `encode(code) -> Vec<u8>`                                 | bytecode → `.bff`, claiming `FORMAT_VERSION`     |
+| `encode_with_version(code, version) -> Vec<u8>`           | the same, claiming a specific format version     |
 | `decode(bytes) -> Result<(Header, Vec<u8>), FormatError>` | `.bff` → header and bytecode                     |
+
+`encode_with_version` is only for lowering the claim, and only when the
+bytecode really is a subset of that version's instruction set. `bfppc --compat`
+uses it to write `1`, since a Brainfuck-dialect program emits nothing past
+`0x06`.
 
 ### `Header`
 
@@ -277,6 +314,7 @@ pub struct Header {
 | Method                                             | Effect                                                  |
 | -------------------------------------------------- | ------------------------------------------------------- |
 | `from_source(src, config)`                         | compile with spans, build                               |
+| `from_source_in(src, dialect, config)`             | the same, in a specific dialect                         |
 | `from_bytecode(bytes, config)`                     | decode a `.bff`, build                                  |
 | `new(code, spans, source, config)`                 | build from parts                                        |
 | `reset()`                                          | rewind, clear buffers and registers                     |

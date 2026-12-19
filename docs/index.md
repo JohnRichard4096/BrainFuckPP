@@ -139,6 +139,19 @@ comment claims.
 | `wide.bf` | `%W %L %I %A` | `34 2c` |
 | `syscall.bf` | `%S` write, then exit | `hi` |
 
+`examples/bf/` holds original Brainfuck instead — programs that run on any
+implementation, not just this one. Their comments contain no command
+characters, so even a compiler without comment syntax sees a no-op line.
+
+| File | Demonstrates | Output |
+| --- | --- | --- |
+| `bf/hello.bf` | the classic seven-loop hello world | `Hello World!` |
+| `bf/cat.bf` | `,[.,]` | echoes stdin |
+| `bf/reverse.bf` | `>,[>,]<[.<]` | `cba` from `abc` |
+
+`tests/examples.rs` also checks that these compile to the same bytecode in both
+dialects, which is what "dialect-neutral" is supposed to mean.
+
 ## Hard limits worth knowing up front
 
 - **Two address windows.** `:` and `!` stop at `0..=255`; `%A` and `%I` reach
