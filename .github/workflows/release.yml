@@ -4,7 +4,7 @@ name: Release
 #
 #   git tag v1.0.0 && git push origin v1.0.0
 #
-# The tag is verified against the manifest, the tree is tested, eight targets
+# The tag is verified against the manifest, the tree is tested, seven targets
 # are cross-compiled, and every archive is attached to the GitHub Release.
 
 on:
@@ -73,9 +73,12 @@ jobs:
 
       - run: cargo test --locked
 
-  # Eight targets: glibc, musl, arm, both Apple arches, both Windows arches.
+  # Seven targets: glibc, musl, arm, universal Apple, both Windows arches.
   # actions-rust-cross picks native builds where the runner matches and
   # cross (Docker) for the Linux targets it cannot build natively.
+  #
+  # macOS is built as a single universal binary to avoid requesting two
+  # separate macOS runners at once.
 
   build:
     name: build / ${{ matrix.target }}
@@ -93,9 +96,7 @@ jobs:
             os: ubuntu-latest
           - target: armv7-unknown-linux-gnueabihf
             os: ubuntu-latest
-          - target: x86_64-apple-darwin
-            os: macos-13
-          - target: aarch64-apple-darwin
+          - target: universal-apple-darwin
             os: macos-latest
           - target: x86_64-pc-windows-msvc
             os: windows-latest
@@ -122,12 +123,51 @@ jobs:
         with:
           arch: arm64
 
+      # Universal macOS needs both Rust targets installed on one runner.
+      - name: Install Rust targets (universal macOS)
+        if: matrix.target == 'universal-apple-darwin'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
       - uses: houseabsolute/actions-rust-cross@v1
+        if: matrix.target != 'universal-apple-darwin'
         with:
           command: build
           target: ${{ matrix.target }}
           args: "--locked --release"
           strip: true
+
+      - name: Build universal macOS binaries
+        if: matrix.target == 'universal-apple-darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for arch in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --locked --release --target "$arch"
+          done
+
+          out="target/universal-apple-darwin/release"
+          mkdir -p "$out"
+
+          for bin in bfpp bfppc bfppdbg; do
+            lipo -create \
+              "target/aarch64-apple-darwin/release/$bin" \
+              "target/x86_64-apple-darwin/release/$bin" \
+              -output "$out/$bin"
+            strip -x "$out/$bin"
+          done
+
+          for lib in libbfpp.dylib; do
+            if [ -f "target/aarch64-apple-darwin/release/$lib" ] && [ -f "target/x86_64-apple-darwin/release/$lib" ]; then
+              lipo -create \
+                "target/aarch64-apple-darwin/release/$lib" \
+                "target/x86_64-apple-darwin/release/$lib" \
+                -output "$out/$lib"
+              strip -x "$out/$lib" || true
+            fi
+          done
 
       - name: Stage the archive
         shell: bash
