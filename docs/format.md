@@ -131,33 +131,33 @@ One opcode byte, optionally followed by a little-endian 32-bit operand. Jump
 targets are absolute byte offsets into the code vector, resolved at compile
 time, so `[` and `]` cost one branch each instead of a rescan.
 
-| Byte   | Mnemonic | Operand | Effect                                       |
-| ------ | -------- | ------- | -------------------------------------------- |
-| `0x00` | `halt`   | —       | stop                                         |
-| `0x01` | `add`    | `i32`   | `tape[head] += delta`, wrapping at 8 bits    |
-| `0x02` | `move`   | `i32`   | `head += delta`                              |
-| `0x03` | `out`    | —       | write `tape[head]`                           |
-| `0x04` | `in`     | —       | read one byte into `tape[head]`              |
-| `0x05` | `jz`     | `u32`   | jump if `tape[head] == 0`                    |
-| `0x06` | `jnz`    | `u32`   | jump if `tape[head] != 0`                    |
-| `0x07` | `radd`   | `i32`   | `R[rptr] += delta`, wrapping at 8 bits       |
-| `0x08` | `up`     | —       | `rptr = (rptr + 1) % 4`                      |
-| `0x09` | `down`   | —       | `rptr = (rptr + 3) % 4`                      |
-| `0x0A` | `load`   | —       | `R[rptr] = tape[head]`                       |
-| `0x0B` | `store`  | —       | `tape[head] = R[rptr]`                       |
-| `0x0C` | `addr`   | —       | `R[rptr] = head`; faults when `head > 255`   |
-| `0x0D` | `ind`    | —       | `head = R[rptr]`; grows the tape when needed |
-| `0x0E` | `and`    | —       | `R[rptr] &= R[rptr ^ 1]`                     |
-| `0x0F` | `or`     | —       | `R[rptr] \|= R[rptr ^ 1]`                    |
-| `0x10` | `not`    | —       | `R[rptr] = !R[rptr]`                         |
-| `0x11` | `xor`    | —       | `R[rptr] ^= R[rptr ^ 1]`                     |
-| `0x12` | `shl`    | —       | `R[rptr] <<= R[rptr ^ 1]`; zero at 8 or more |
-| `0x13` | `shr`    | —       | `R[rptr] >>= R[rptr ^ 1]`; zero at 8 or more |
-| `0x14` | `syscall`| —       | trap: `R0` picks, `R2:R3` addresses the block |
-| `0x15` | `indw`   | —       | `head = pair`; grows the tape when needed    |
-| `0x16` | `addrw`  | —       | `pair = head`; faults when `head > 0xFFFF`   |
-| `0x17` | `loadw`  | —       | `pair = tape[head..head + 2]`, little-endian |
-| `0x18` | `storew` | —       | `tape[head..head + 2] = pair`, little-endian |
+| Byte   | Mnemonic  | Operand | Effect                                        |
+| ------ | --------- | ------- | --------------------------------------------- |
+| `0x00` | `halt`    | —       | stop                                          |
+| `0x01` | `add`     | `i32`   | `tape[head] += delta`, wrapping at 8 bits     |
+| `0x02` | `move`    | `i32`   | `head += delta`                               |
+| `0x03` | `out`     | —       | write `tape[head]`                            |
+| `0x04` | `in`      | —       | read one byte into `tape[head]`               |
+| `0x05` | `jz`      | `u32`   | jump if `tape[head] == 0`                     |
+| `0x06` | `jnz`     | `u32`   | jump if `tape[head] != 0`                     |
+| `0x07` | `radd`    | `i32`   | `R[rptr] += delta`, wrapping at 8 bits        |
+| `0x08` | `up`      | —       | `rptr = (rptr + 1) % 4`                       |
+| `0x09` | `down`    | —       | `rptr = (rptr + 3) % 4`                       |
+| `0x0A` | `load`    | —       | `R[rptr] = tape[head]`                        |
+| `0x0B` | `store`   | —       | `tape[head] = R[rptr]`                        |
+| `0x0C` | `addr`    | —       | `R[rptr] = head`; faults when `head > 255`    |
+| `0x0D` | `ind`     | —       | `head = R[rptr]`; grows the tape when needed  |
+| `0x0E` | `and`     | —       | `R[rptr] &= R[rptr ^ 1]`                      |
+| `0x0F` | `or`      | —       | `R[rptr] \|= R[rptr ^ 1]`                     |
+| `0x10` | `not`     | —       | `R[rptr] = !R[rptr]`                          |
+| `0x11` | `xor`     | —       | `R[rptr] ^= R[rptr ^ 1]`                      |
+| `0x12` | `shl`     | —       | `R[rptr] <<= R[rptr ^ 1]`; zero at 8 or more  |
+| `0x13` | `shr`     | —       | `R[rptr] >>= R[rptr ^ 1]`; zero at 8 or more  |
+| `0x14` | `syscall` | —       | trap: `R0` picks, `R2:R3` addresses the block |
+| `0x15` | `indw`    | —       | `head = pair`; grows the tape when needed     |
+| `0x16` | `addrw`   | —       | `pair = head`; faults when `head > 0xFFFF`    |
+| `0x17` | `loadw`   | —       | `pair = tape[head..head + 2]`, little-endian  |
+| `0x18` | `storew`  | —       | `tape[head..head + 2] = pair`, little-endian  |
 
 `0x00`–`0x06` are the Brainfuck primitives and their meaning never changed.
 `0x07`–`0x0D` are the register extension. `0x0E`–`0x18` are the bitwise,

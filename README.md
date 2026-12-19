@@ -1,4 +1,6 @@
-# bf++
+<div align="center">
+  <img width="331" height="296" alt="image" src="https://github.com/user-attachments/assets/937068df-e37f-46b2-9a1d-0f01e2ec0333" />
+  <h1>BrainFuck++</h1>
 
 [![build](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/JohnRichard4096/BrainFuckPP)
@@ -6,7 +8,9 @@
 [![version](https://img.shields.io/badge/version-1.1.0-informational)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![docs](https://img.shields.io/badge/docs-docs%2F-blueviolet)](docs/index.md)
 
-**Brainfuck++** — a superset of Brainfuck, the way C++ is a superset of C. Every
+</div>
+
+**Brainfuck++**(BF++) — a superset of Brainfuck, the way C++ is a superset of C. Every
 Brainfuck program runs unchanged; the extension adds a second, orthogonal axis —
 four 8-bit registers beside the tape — without redefining a single Brainfuck
 command.
@@ -14,15 +18,16 @@ command.
 Shipped as a Rust toolchain: compiler, bytecode container, virtual machine, and
 a GDB-style debugger.
 
-> **Note:** this is a joke project. Please do not use it to build anything for production.
+> [!NOTE]
+> this is a joke project. Please do not use it to build anything for production.
 
 Repository: <https://github.com/JohnRichard4096/BrainFuckPP>
 
-| Binary | Role |
-| --- | --- |
-| `bfpp` | run source or a `.bff` file |
-| `bfppc` | compile source into a `.bff` file |
-| `bfppdbg` | interactive debugger |
+| Binary    | Role                              |
+| --------- | --------------------------------- |
+| `bfpp`    | run source or a `.bff` file       |
+| `bfppc`   | compile source into a `.bff` file |
+| `bfppdbg` | interactive debugger              |
 
 ## Quick start
 
@@ -41,19 +46,19 @@ cargo build --release
 Two axes, never a grid. `> <` move the tape head, `^ v` move the register
 selection, and the two never interfere.
 
-| Symbol | Axis | Effect |
-| --- | --- | --- |
-| `+ - . , [ ]` | tape | unchanged Brainfuck |
-| `> <` | tape | move the head |
-| `{ }` | register | add to the selected register |
-| `^ v` | register | select the next / previous register |
-| `@` | bridge | `R[i] = tape[head]` |
-| `*` | bridge | `tape[head] = R[i]` |
-| `:` | bridge | `R[i] = head` |
-| `!` | bridge | `head = R[i]` |
-| `%& %\| %~ %^ %< %>` | register | bitwise and / or / not / xor / shl / shr |
-| `%S` | trap | syscall: `R0` picks the call, `R2:R3` the block |
-| `%I %A %L %W` | bridge | wide addressing through a register pair |
+| Symbol               | Axis     | Effect                                          |
+| -------------------- | -------- | ----------------------------------------------- |
+| `+ - . , [ ]`        | tape     | unchanged Brainfuck                             |
+| `> <`                | tape     | move the head                                   |
+| `{ }`                | register | add to the selected register                    |
+| `^ v`                | register | select the next / previous register             |
+| `@`                  | bridge   | `R[i] = tape[head]`                             |
+| `*`                  | bridge   | `tape[head] = R[i]`                             |
+| `:`                  | bridge   | `R[i] = head`                                   |
+| `!`                  | bridge   | `head = R[i]`                                   |
+| `%& %\| %~ %^ %< %>` | register | bitwise and / or / not / xor / shl / shr        |
+| `%S`                 | trap     | syscall: `R0` picks the call, `R2:R3` the block |
+| `%I %A %L %W`        | bridge   | wide addressing through a register pair         |
 
 A `%` token is two characters and is never split: `%&` is one command, and a
 stray `%` is a compile error. Bitwise operations read the sibling register
@@ -79,16 +84,16 @@ Design rationale, including what was rejected and why, is in
 
 ## Documentation
 
-| Document | What it covers |
-| --- | --- |
-| [docs/index.md](docs/index.md) | overview and five-minute tour |
-| [docs/format.md](docs/format.md) | source syntax, bytecode, `.bff` container |
-| [docs/bfpp.md](docs/bfpp.md) | the runner |
-| [docs/bfppc.md](docs/bfppc.md) | the compiler |
-| [docs/bfppdbg.md](docs/bfppdbg.md) | the debugger REPL |
-| [docs/embedding.md](docs/embedding.md) | Rust library and C ABI, by example |
-| [docs/api.md](docs/api.md) | API reference: every type, field and function |
-| [CHANGELOG.md](CHANGELOG.md) | release history, and why each decision was made |
+| Document                               | What it covers                                  |
+| -------------------------------------- | ----------------------------------------------- |
+| [docs/index.md](docs/index.md)         | overview and five-minute tour                   |
+| [docs/format.md](docs/format.md)       | source syntax, bytecode, `.bff` container       |
+| [docs/bfpp.md](docs/bfpp.md)           | the runner                                      |
+| [docs/bfppc.md](docs/bfppc.md)         | the compiler                                    |
+| [docs/bfppdbg.md](docs/bfppdbg.md)     | the debugger REPL                               |
+| [docs/embedding.md](docs/embedding.md) | Rust library and C ABI, by example              |
+| [docs/api.md](docs/api.md)             | API reference: every type, field and function   |
+| [CHANGELOG.md](CHANGELOG.md)           | release history, and why each decision was made |
 
 ## Embedding
 
@@ -112,8 +117,6 @@ assert_eq!(info.regs, [0; 4]);
 ```sh
 cargo test
 ```
-
-98 unit tests, 33 end-to-end CLI tests, 3 documentation examples, 3 doctests.
 
 ## License
 

@@ -37,21 +37,21 @@ The machine has two independent state axes:
 They are orthogonal, not a 2-D grid: there is no `(x, y)` coordinate, and no
 instruction ever reads both axes at once except the four explicit bridges.
 
-| Symbol | Axis     | Effect                         |
-| ------ | -------- | ------------------------------ |
-| `+ -`  | tape     | add to `tape[head]`            |
-| `> <`  | tape     | move `head`                    |
-| `. ,`  | tape     | output / input on `tape[head]` |
-| `[ ]`  | tape     | loop on `tape[head]`           |
-| `{ }`  | register | add to `R[rptr]`               |
-| `^ v`  | register | move `rptr`                    |
-| `@`    | bridge   | `R[rptr] = tape[head]`         |
-| `*`    | bridge   | `tape[head] = R[rptr]`         |
-| `:`    | bridge   | `R[rptr] = head`               |
-| `!`    | bridge   | `head = R[rptr]`               |
-| `%& %\| %~ %^ %< %>` | register | bitwise on `R[rptr]` and its sibling |
-| `%S`   | trap     | syscall: `R0` picks, `R2:R3` addresses |
-| `%I %A %L %W` | bridge | wide addressing through a pair |
+| Symbol               | Axis     | Effect                                 |
+| -------------------- | -------- | -------------------------------------- |
+| `+ -`                | tape     | add to `tape[head]`                    |
+| `> <`                | tape     | move `head`                            |
+| `. ,`                | tape     | output / input on `tape[head]`         |
+| `[ ]`                | tape     | loop on `tape[head]`                   |
+| `{ }`                | register | add to `R[rptr]`                       |
+| `^ v`                | register | move `rptr`                            |
+| `@`                  | bridge   | `R[rptr] = tape[head]`                 |
+| `*`                  | bridge   | `tape[head] = R[rptr]`                 |
+| `:`                  | bridge   | `R[rptr] = head`                       |
+| `!`                  | bridge   | `head = R[rptr]`                       |
+| `%& %\| %~ %^ %< %>` | register | bitwise on `R[rptr]` and its sibling   |
+| `%S`                 | trap     | syscall: `R0` picks, `R2:R3` addresses |
+| `%I %A %L %W`        | bridge   | wide addressing through a pair         |
 
 The point of the split is that **no Brainfuck command ever looks at the
 register selection**. `+` means "add to the tape cell" in every context, so a

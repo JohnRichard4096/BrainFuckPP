@@ -84,14 +84,14 @@ than six `up`s.
 
 `%` tokens fold by their algebra rather than by run length:
 
-| Run    | Folds to | Reason       |
-| ------ | -------- | ------------ |
-| `%^%^` | nothing  | self-inverse |
-| `%~%~` | nothing  | self-inverse |
-| `%&%&` | `%&`     | idempotent   |
-| `%\|%\|` | `%\|`  | idempotent   |
-| `%<%<` | no fold  | not a law    |
-| `%>%>` | no fold  | not a law    |
+| Run      | Folds to | Reason       |
+| -------- | -------- | ------------ |
+| `%^%^`   | nothing  | self-inverse |
+| `%~%~`   | nothing  | self-inverse |
+| `%&%&`   | `%&`     | idempotent   |
+| `%\|%\|` | `%\|`    | idempotent   |
+| `%<%<`   | no fold  | not a law    |
+| `%>%>`   | no fold  | not a law    |
 
 Folding never crosses a focus change: `%&^%&` stays three instructions, because
 the second `%&` targets a different register. A run that folds away does not

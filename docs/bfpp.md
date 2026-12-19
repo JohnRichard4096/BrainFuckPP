@@ -94,11 +94,11 @@ further.
 `%S` is a machine-level trap. It does not consult `rptr`; it uses fixed
 registers, the way a hardware trap does:
 
-| Register | Role                          |
-| -------- | ----------------------------- |
-| `R0`     | call number                   |
+| Register | Role                           |
+| -------- | ------------------------------ |
+| `R0`     | call number                    |
 | `R1`     | scratch, untouched by the trap |
-| `R2:R3`  | block address, little-endian  |
+| `R2:R3`  | block address, little-endian   |
 
 The block is eight bytes on the tape:
 
@@ -185,14 +185,14 @@ bfpp: head 0x012c does not fit in an 8-bit register
 
 Faults that a normal program can hit:
 
-| Fault               | Cause                 |
-| ------------------- | --------------------- |
-| `PointerUnderflow`     | `<` on cell 0                  |
-| `AddressOverflow`      | `:` with `head > 255`          |
-| `AddressOverflowWide`  | `%A` with `head > 65535`       |
-| `UnknownSyscall`       | `%S` with an undefined number  |
-| `SyscallBlockOutOfRange` | block or buffer past 65536   |
-| `StepLimitExceeded`    | `--max-steps` reached          |
+| Fault                    | Cause                         |
+| ------------------------ | ----------------------------- |
+| `PointerUnderflow`       | `<` on cell 0                 |
+| `AddressOverflow`        | `:` with `head > 255`         |
+| `AddressOverflowWide`    | `%A` with `head > 65535`      |
+| `UnknownSyscall`         | `%S` with an undefined number |
+| `SyscallBlockOutOfRange` | block or buffer past 65536    |
+| `StepLimitExceeded`      | `--max-steps` reached         |
 
 `BadJumpTarget`, `InvalidOpcode` and `TruncatedInstruction` only come from
 corrupt bytecode.
@@ -206,7 +206,7 @@ abort the process, and no `Result` is returned.
 | ---- | ------------------------------------------ |
 | 0    | the program ran to completion              |
 | 1    | compile error, runtime error, or bad usage |
-| *n*  | the status passed to `%S` number 0         |
+| _n_  | the status passed to `%S` number 0         |
 
 ## See also
 
