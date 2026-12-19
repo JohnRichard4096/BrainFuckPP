@@ -270,11 +270,7 @@ impl Vm {
     }
 
     /// Execute until the program halts.
-    pub fn run<R: Read, W: Write>(
-        &mut self,
-        input: &mut R,
-        output: &mut W,
-    ) -> Result<(), Fault> {
+    pub fn run<R: Read, W: Write>(&mut self, input: &mut R, output: &mut W) -> Result<(), Fault> {
         while self.step(input, output)? == StepOutcome::Continue {}
         if let Err(e) = output.flush() {
             return Err(self.fault(Error::Io(e)));
@@ -284,15 +280,8 @@ impl Vm {
 
     /// Snapshot a fault, attaching the loop frames the pc sits inside.
     fn fault(&self, error: Error) -> Fault {
-        Fault::capture(
-            error,
-            self.pc,
-            &self.tape,
-            self.regs,
-            self.rptr,
-            self.steps,
-        )
-        .with_code(&self.code)
+        Fault::capture(error, self.pc, &self.tape, self.regs, self.rptr, self.steps)
+            .with_code(&self.code)
     }
 
     fn operand_u32(&self) -> Result<u32, Fault> {
@@ -420,12 +409,18 @@ mod tests {
         let mut stdin = Cursor::new(Vec::new());
 
         // add 3
-        assert_eq!(vm.step(&mut stdin, &mut out).unwrap(), StepOutcome::Continue);
+        assert_eq!(
+            vm.step(&mut stdin, &mut out).unwrap(),
+            StepOutcome::Continue
+        );
         assert_eq!(vm.tape().get(), 3);
         assert_eq!(vm.pc(), 5);
 
         // out
-        assert_eq!(vm.step(&mut stdin, &mut out).unwrap(), StepOutcome::Continue);
+        assert_eq!(
+            vm.step(&mut stdin, &mut out).unwrap(),
+            StepOutcome::Continue
+        );
         assert_eq!(out, &[3]);
 
         // halt
@@ -498,7 +493,13 @@ mod tests {
     fn corrupt_bytecode_is_rejected_at_runtime() {
         let mut vm = Vm::new(vec![0xff], Config::default());
         let err = vm.run(&mut std::io::empty(), &mut Vec::new()).unwrap_err();
-        assert!(matches!(err.error, Error::InvalidOpcode { offset: 0, byte: 0xff }));
+        assert!(matches!(
+            err.error,
+            Error::InvalidOpcode {
+                offset: 0,
+                byte: 0xff
+            }
+        ));
 
         let mut vm = Vm::new(vec![Opcode::Add as u8, 1, 0], Config::default());
         let err = vm.run(&mut std::io::empty(), &mut Vec::new()).unwrap_err();

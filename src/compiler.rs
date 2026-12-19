@@ -196,8 +196,7 @@ impl Compiler {
 
     fn flush(&mut self) {
         let offset = self.pending_offset;
-        let Pending::Run { family, delta } =
-            std::mem::replace(&mut self.pending, Pending::None)
+        let Pending::Run { family, delta } = std::mem::replace(&mut self.pending, Pending::None)
         else {
             return;
         };

@@ -133,9 +133,9 @@ fn parse_args(argv: Vec<String>) -> Result<Cli, String> {
             }
             "-n" | "--max-steps" => {
                 let raw = it.next().ok_or("--max-steps needs a value")?;
-                let n: u64 = raw
-                    .parse()
-                    .map_err(|_| format!("--max-steps expects a non-negative integer, got {raw:?}"))?;
+                let n: u64 = raw.parse().map_err(|_| {
+                    format!("--max-steps expects a non-negative integer, got {raw:?}")
+                })?;
                 config.max_steps = Some(n);
             }
             "-s" | "--tape-size" => {
@@ -215,7 +215,8 @@ fn run(args: Args) -> Result<(), String> {
         vm.run(&mut input, &mut output).map_err(|e| e.to_string())?;
     } else {
         // The source consumed stdin, so the program itself gets no input.
-        vm.run(&mut io::empty(), &mut output).map_err(|e| e.to_string())?;
+        vm.run(&mut io::empty(), &mut output)
+            .map_err(|e| e.to_string())?;
     }
 
     output.flush().map_err(|e| e.to_string())?;

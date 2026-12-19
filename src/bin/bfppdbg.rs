@@ -151,7 +151,10 @@ impl Repl {
     // --- execution -------------------------------------------------------
 
     fn cmd_run(&mut self) -> Result<(), String> {
-        println!("Starting program: {} bytes of bytecode", self.dbg.code().len());
+        println!(
+            "Starting program: {} bytes of bytecode",
+            self.dbg.code().len()
+        );
         self.dbg.run().map_err(|f| f.to_string())?;
         self.flush();
         if self.dbg.halted() {
@@ -398,7 +401,10 @@ impl Repl {
                         .map(|b| format!("{b:02x}"))
                         .collect::<Vec<_>>()
                         .join(" ");
-                    println!("{marker} {pc:04x}  {hex:<14}  {}", format_instruction(op, operand));
+                    println!(
+                        "{marker} {pc:04x}  {hex:<14}  {}",
+                        format_instruction(op, operand)
+                    );
                     pc = next;
                 }
                 None => {
@@ -423,7 +429,11 @@ impl Repl {
         println!("code    {} bytes", self.dbg.code().len());
         let regs = self.dbg.regs();
         for (i, value) in regs.iter().enumerate() {
-            let mark = if i as u8 == self.dbg.rptr() { "►" } else { " " };
+            let mark = if i as u8 == self.dbg.rptr() {
+                "►"
+            } else {
+                " "
+            };
             println!("{mark}R{i}     {value:#04x} ({value})");
         }
     }
@@ -434,7 +444,7 @@ impl Repl {
             println!("No breakpoints.");
             return;
         }
-        println!("{:<4} {:<10} {}", "Num", "Address", "Enabled");
+        println!("{:<4} {:<10} Enabled", "Num", "Address");
         for bp in bps {
             println!(
                 "{:<4} {:#08x}   {}",

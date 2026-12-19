@@ -17,10 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "pc={} ptr={} cell={} steps={} halted={}",
         info.pc, info.ptr, info.cell, info.steps, info.halted
     );
-    println!(
-        "rptr=R{} regs={:02x?}",
-        info.rptr, info.regs
-    );
+    println!("rptr=R{} regs={:02x?}", info.rptr, info.regs);
     println!("stdout: {:?}", String::from_utf8_lossy(&info.stdout));
     Ok(())
 }

@@ -244,10 +244,12 @@ impl Debugger {
         }
 
         let mut cursor = Cursor::new(&self.input[self.input_pos..]);
-        let outcome = self.vm.step(&mut cursor, &mut self.stdout).map_err(|fault| {
-            self.last_error = Some(fault.to_string());
-            fault
-        })?;
+        let outcome = self
+            .vm
+            .step(&mut cursor, &mut self.stdout)
+            .inspect_err(|fault| {
+                self.last_error = Some(fault.to_string());
+            })?;
         self.input_pos += cursor.position() as usize;
 
         if outcome == StepOutcome::Halted {
@@ -309,7 +311,9 @@ impl Debugger {
     }
 
     fn breakpoint_at(&self, addr: usize) -> Option<&Breakpoint> {
-        self.breakpoints.iter().find(|b| b.enabled && b.addr == addr)
+        self.breakpoints
+            .iter()
+            .find(|b| b.enabled && b.addr == addr)
     }
 
     // --- breakpoints -----------------------------------------------------

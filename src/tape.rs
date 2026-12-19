@@ -120,9 +120,6 @@ mod tests {
     #[test]
     fn moving_left_of_zero_fails() {
         let mut tape = Tape::new(4);
-        assert!(matches!(
-            tape.move_ptr(-1),
-            Err(Error::PointerUnderflow)
-        ));
+        assert!(matches!(tape.move_ptr(-1), Err(Error::PointerUnderflow)));
     }
 }

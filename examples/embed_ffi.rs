@@ -30,10 +30,7 @@ fn main() {
             "pc={} ptr={} cell={} steps={} halted={}",
             info.pc, info.ptr, info.cell, info.steps, info.halted
         );
-        println!(
-            "rptr=R{} regs={:02x?}",
-            info.rptr, info.regs
-        );
+        println!("rptr=R{} regs={:02x?}", info.rptr, info.regs);
         let out = std::slice::from_raw_parts(info.stdout_data, info.stdout_len);
         println!("stdout: {:?}", String::from_utf8_lossy(out));
         bfpp_debugger_free(dbg);

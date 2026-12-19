@@ -73,10 +73,9 @@ impl fmt::Display for Error {
             Error::UnmatchedOpen(pos) => write!(f, "unmatched '[' at byte {pos}"),
             Error::UnmatchedClose(pos) => write!(f, "unmatched ']' at byte {pos}"),
             Error::PointerUnderflow => write!(f, "tape pointer moved left of cell 0"),
-            Error::AddressOverflow { head } => write!(
-                f,
-                "head {head:#06x} does not fit in an 8-bit register"
-            ),
+            Error::AddressOverflow { head } => {
+                write!(f, "head {head:#06x} does not fit in an 8-bit register")
+            }
             Error::StepLimitExceeded(limit) => write!(f, "step limit of {limit} reached"),
             Error::TruncatedInstruction(offset) => {
                 write!(f, "truncated instruction at byte {offset}")

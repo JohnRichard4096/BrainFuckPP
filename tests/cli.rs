@@ -118,10 +118,7 @@ fn source_can_come_from_stdin() {
 
 #[test]
 fn disassemble_prints_bytecode_without_running() {
-    let out = bfpp()
-        .args(["-d", "-e", "+[>+<-]."])
-        .output()
-        .unwrap();
+    let out = bfpp().args(["-d", "-e", "+[>+<-]."]).output().unwrap();
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("add 1"), "{text}");
@@ -164,11 +161,7 @@ fn bfppc_round_trips_through_a_bff_file() {
     let bff = temp_file("hello.bff");
     let _ = std::fs::remove_file(&bff);
 
-    let compiled = bfppc()
-        .arg(example("hello.bf"))
-        .arg(&bff)
-        .output()
-        .unwrap();
+    let compiled = bfppc().arg(example("hello.bf")).arg(&bff).output().unwrap();
     assert!(
         compiled.status.success(),
         "{}",
@@ -191,7 +184,11 @@ fn bfppc_defaults_to_a_bff_extension() {
     let _ = std::fs::remove_file(&expected);
 
     let out = bfppc().arg(&src).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(expected.exists());
 
     let ran = bfpp().arg(&expected).output().unwrap();
@@ -394,11 +391,7 @@ fn registers_print_a_without_touching_the_tape_until_store() {
 #[test]
 fn indirect_addressing_reads_through_a_register() {
     // tape[3] = 3, R1 = 3, jump back to 3, R2 = tape[3], store, print.
-    let out = bfpp()
-        .arg("-e")
-        .arg(">>>+++^:<<<!^@*v.")
-        .output()
-        .unwrap();
+    let out = bfpp().arg("-e").arg(">>>+++^:<<<!^@*v.").output().unwrap();
     assert!(out.status.success());
     assert_eq!(out.stdout, &[3]);
 }
@@ -408,11 +401,7 @@ fn brainfuck_programs_are_unaffected_by_the_extension() {
     // The same source must behave identically whether or not the extension
     // exists: `+ - > < . , [ ]` never look at the register selection.
     let plain = bfpp().arg("-e").arg("+++[>++++<-]>.").output().unwrap();
-    let noisy = bfpp()
-        .arg("-e")
-        .arg("+++[>++++<-]^v>.")
-        .output()
-        .unwrap();
+    let noisy = bfpp().arg("-e").arg("+++[>++++<-]^v>.").output().unwrap();
     assert!(plain.status.success());
     assert!(noisy.status.success());
     assert_eq!(plain.stdout, noisy.stdout);

@@ -193,10 +193,7 @@ pub fn verify(code: &[u8]) -> Result<(), crate::Error> {
             if matches!(op, Opcode::Jz | Opcode::Jnz) {
                 let target = read_u32(code, pc + 1).expect("checked above");
                 if target as usize > code.len() {
-                    return Err(crate::Error::BadJumpTarget {
-                        offset: pc,
-                        target,
-                    });
+                    return Err(crate::Error::BadJumpTarget { offset: pc, target });
                 }
             }
             pc += OPERAND_INSTR_SIZE;
@@ -234,10 +231,7 @@ pub fn scan_loops(code: &[u8]) -> Vec<(usize, usize)> {
             if let Some(exit) = operand {
                 let exit = exit as usize;
                 if exit >= OPERAND_INSTR_SIZE {
-                    ranges.push((
-                        pc + OPERAND_INSTR_SIZE,
-                        exit - OPERAND_INSTR_SIZE,
-                    ));
+                    ranges.push((pc + OPERAND_INSTR_SIZE, exit - OPERAND_INSTR_SIZE));
                 }
             }
         }
@@ -338,7 +332,10 @@ mod tests {
     fn verify_rejects_unknown_opcode() {
         assert!(matches!(
             verify(&[0xff]),
-            Err(crate::Error::InvalidOpcode { offset: 0, byte: 0xff })
+            Err(crate::Error::InvalidOpcode {
+                offset: 0,
+                byte: 0xff
+            })
         ));
     }
 
@@ -356,7 +353,10 @@ mod tests {
         emit(&mut code, Opcode::Jz, Some(999));
         assert!(matches!(
             verify(&code),
-            Err(crate::Error::BadJumpTarget { offset: 0, target: 999 })
+            Err(crate::Error::BadJumpTarget {
+                offset: 0,
+                target: 999
+            })
         ));
     }
 

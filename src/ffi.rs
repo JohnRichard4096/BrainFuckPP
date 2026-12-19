@@ -222,10 +222,7 @@ pub unsafe extern "C" fn bfpp_debugger_continue(dbg: *mut BfppDebugger) -> c_int
 
 /// Set a breakpoint at a bytecode offset.
 #[no_mangle]
-pub unsafe extern "C" fn bfpp_debugger_set_breakpoint(
-    dbg: *mut BfppDebugger,
-    addr: u32,
-) -> c_int {
+pub unsafe extern "C" fn bfpp_debugger_set_breakpoint(dbg: *mut BfppDebugger, addr: u32) -> c_int {
     let Some(handle) = dbg.as_mut() else {
         set_error("null debugger");
         return -1;
@@ -351,7 +348,9 @@ mod tests {
             assert!(msg.contains("unmatched"), "{msg}");
             bfpp_string_free(err);
 
-            let last = CStr::from_ptr(bfpp_last_error()).to_string_lossy().into_owned();
+            let last = CStr::from_ptr(bfpp_last_error())
+                .to_string_lossy()
+                .into_owned();
             assert!(last.contains("unmatched"), "{last}");
         }
     }
@@ -360,7 +359,9 @@ mod tests {
     fn null_handles_are_errors_not_crashes() {
         unsafe {
             assert_eq!(bfpp_debugger_step(ptr::null_mut()), -1);
-            let msg = CStr::from_ptr(bfpp_last_error()).to_string_lossy().into_owned();
+            let msg = CStr::from_ptr(bfpp_last_error())
+                .to_string_lossy()
+                .into_owned();
             assert!(msg.contains("null"), "{msg}");
 
             let info = bfpp_debugger_info(ptr::null_mut());

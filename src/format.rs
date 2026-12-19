@@ -174,10 +174,7 @@ pub fn decode(bytes: &[u8]) -> Result<(Header, Vec<u8>), FormatError> {
     }
 
     let name_raw = &bytes[6..6 + NAME_FIELD];
-    let name_end = name_raw
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(NAME_FIELD);
+    let name_end = name_raw.iter().position(|&b| b == 0).unwrap_or(NAME_FIELD);
     let compiler_name = String::from_utf8_lossy(&name_raw[..name_end]).into_owned();
     if compiler_name != COMPILER_NAME {
         return Err(FormatError::ForeignCompiler(compiler_name));
@@ -256,7 +253,10 @@ mod tests {
         assert_eq!(u16::from_le_bytes([blob[4], blob[5]]), FORMAT_VERSION);
         assert_eq!(&blob[6..10], b"bf++");
         assert_eq!(blob[10..22], [0u8; 12]);
-        assert_eq!(u32::from_le_bytes([blob[28], blob[29], blob[30], blob[31]]), 1);
+        assert_eq!(
+            u32::from_le_bytes([blob[28], blob[29], blob[30], blob[31]]),
+            1
+        );
         assert_eq!(blob[36], 0x00);
     }
 
