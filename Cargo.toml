@@ -6,7 +6,6 @@ rust-version = "1.93"
 description = "bf++ — a superset of Brainfuck: compiler, bytecode container, VM and debugger"
 license = "MIT"
 repository = "https://github.com/JohnRichard4096/BrainFuckPP"
-homepage = "https://github.com/JohnRichard4096/BrainFuckPP"
 documentation = "https://github.com/JohnRichard4096/BrainFuckPP/tree/main/docs"
 
 [lib]

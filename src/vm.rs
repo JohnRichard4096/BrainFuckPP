@@ -368,7 +368,7 @@ mod tests {
     fn folded_runs_keep_wrapping_semantics() {
         let (out, _) = run(&format!("{}.", "+".repeat(256)), b"");
         assert_eq!(out, &[0]);
-        let (out, _) = run(&format!("{}.", "-".repeat(1)), b"");
+        let (out, _) = run(&format!("{}.", "-"), b"");
         assert_eq!(out, &[255]);
     }
 
