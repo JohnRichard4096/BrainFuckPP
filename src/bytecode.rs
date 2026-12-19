@@ -6,8 +6,10 @@
 //!
 //! `0x00`–`0x06` are the Brainfuck primitives. `0x07`–`0x0D` are the bf++
 //! register extension: `radd` carries an operand, the other six are single
-//! bytes. The extension never redefines a primitive, so bytecode produced by an
-//! older bf++ still means exactly what it meant before.
+//! bytes. `0x0E`–`0x18` are the second extension — bitwise operations, the
+//! syscall trap, and wide addressing — all single bytes. No extension ever
+//! redefines a primitive, so bytecode produced by an older bf++ still means
+//! exactly what it meant before.
 
 use std::fmt::Write as _;
 
@@ -49,6 +51,28 @@ pub enum Opcode {
     Addr = 0x0C,
     /// `head = R[rptr]`, growing the tape when needed.
     Ind = 0x0D,
+    /// `R[rptr] &= R[rptr ^ 1]`.
+    And = 0x0E,
+    /// `R[rptr] |= R[rptr ^ 1]`.
+    Or = 0x0F,
+    /// `R[rptr] = !R[rptr]`, i.e. `255 - R[rptr]`.
+    Not = 0x10,
+    /// `R[rptr] ^= R[rptr ^ 1]`.
+    Xor = 0x11,
+    /// `R[rptr] <<= R[rptr ^ 1]`, saturating to zero at a count of 8 or more.
+    Shl = 0x12,
+    /// `R[rptr] >>= R[rptr ^ 1]`, saturating to zero at a count of 8 or more.
+    Shr = 0x13,
+    /// Trap into the host: `R0` picks the call, `R2:R3` addresses the block.
+    Syscall = 0x14,
+    /// `head = pair`, growing the tape when needed.
+    Indw = 0x15,
+    /// `pair = head`, faulting past `0xFFFF`.
+    Addrw = 0x16,
+    /// `pair = tape[head..head + 2]`, little-endian.
+    Loadw = 0x17,
+    /// `tape[head..head + 2] = pair`, little-endian.
+    Storew = 0x18,
 }
 
 impl Opcode {
@@ -69,6 +93,17 @@ impl Opcode {
             0x0B => Opcode::Store,
             0x0C => Opcode::Addr,
             0x0D => Opcode::Ind,
+            0x0E => Opcode::And,
+            0x0F => Opcode::Or,
+            0x10 => Opcode::Not,
+            0x11 => Opcode::Xor,
+            0x12 => Opcode::Shl,
+            0x13 => Opcode::Shr,
+            0x14 => Opcode::Syscall,
+            0x15 => Opcode::Indw,
+            0x16 => Opcode::Addrw,
+            0x17 => Opcode::Loadw,
+            0x18 => Opcode::Storew,
             _ => return None,
         })
     }
@@ -107,6 +142,17 @@ impl Opcode {
             Opcode::Store => "store",
             Opcode::Addr => "addr",
             Opcode::Ind => "ind",
+            Opcode::And => "and",
+            Opcode::Or => "or",
+            Opcode::Not => "not",
+            Opcode::Xor => "xor",
+            Opcode::Shl => "shl",
+            Opcode::Shr => "shr",
+            Opcode::Syscall => "syscall",
+            Opcode::Indw => "indw",
+            Opcode::Addrw => "addrw",
+            Opcode::Loadw => "loadw",
+            Opcode::Storew => "storew",
         }
     }
 
@@ -149,6 +195,17 @@ impl Opcode {
             Opcode::Store => "*",
             Opcode::Addr => ":",
             Opcode::Ind => "!",
+            Opcode::And => "%&",
+            Opcode::Or => "%|",
+            Opcode::Not => "%~",
+            Opcode::Xor => "%^",
+            Opcode::Shl => "%<",
+            Opcode::Shr => "%>",
+            Opcode::Syscall => "%S",
+            Opcode::Indw => "%I",
+            Opcode::Addrw => "%A",
+            Opcode::Loadw => "%L",
+            Opcode::Storew => "%W",
         })
     }
 }
@@ -277,7 +334,18 @@ pub fn disassemble(code: &[u8]) -> String {
             | Opcode::Load
             | Opcode::Store
             | Opcode::Addr
-            | Opcode::Ind => {
+            | Opcode::Ind
+            | Opcode::And
+            | Opcode::Or
+            | Opcode::Not
+            | Opcode::Xor
+            | Opcode::Shl
+            | Opcode::Shr
+            | Opcode::Syscall
+            | Opcode::Indw
+            | Opcode::Addrw
+            | Opcode::Loadw
+            | Opcode::Storew => {
                 let _ = writeln!(out, "{start:04x}  {}", op.name());
                 pc += 1;
             }
@@ -400,11 +468,22 @@ mod tests {
             (0x0B, Opcode::Store),
             (0x0C, Opcode::Addr),
             (0x0D, Opcode::Ind),
+            (0x0E, Opcode::And),
+            (0x0F, Opcode::Or),
+            (0x10, Opcode::Not),
+            (0x11, Opcode::Xor),
+            (0x12, Opcode::Shl),
+            (0x13, Opcode::Shr),
+            (0x14, Opcode::Syscall),
+            (0x15, Opcode::Indw),
+            (0x16, Opcode::Addrw),
+            (0x17, Opcode::Loadw),
+            (0x18, Opcode::Storew),
         ] {
             assert_eq!(Opcode::from_byte(byte), Some(op));
             assert_eq!(op as u8, byte);
         }
-        assert_eq!(Opcode::from_byte(0x0E), None);
+        assert_eq!(Opcode::from_byte(0x19), None);
     }
 
     #[test]
@@ -418,6 +497,17 @@ mod tests {
             Opcode::Store,
             Opcode::Addr,
             Opcode::Ind,
+            Opcode::And,
+            Opcode::Or,
+            Opcode::Not,
+            Opcode::Xor,
+            Opcode::Shl,
+            Opcode::Shr,
+            Opcode::Syscall,
+            Opcode::Indw,
+            Opcode::Addrw,
+            Opcode::Loadw,
+            Opcode::Storew,
         ] {
             assert!(!op.has_operand(), "{op:?}");
             assert_eq!(op.size(), 1);

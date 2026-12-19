@@ -26,7 +26,10 @@ use std::fmt;
 pub const MAGIC: [u8; 4] = *b"BFC\x00";
 
 /// Container format version written by this build.
-pub const FORMAT_VERSION: u16 = 1;
+///
+/// Bumped whenever the instruction set grows, so an older runner rejects a
+/// newer file outright instead of decoding opcodes it does not know.
+pub const FORMAT_VERSION: u16 = 2;
 
 /// Name recorded in the header.
 pub const COMPILER_NAME: &str = "bf++";
@@ -280,6 +283,17 @@ mod tests {
             decode(&blob),
             Err(FormatError::UnsupportedFormat { .. })
         ));
+    }
+
+    #[test]
+    fn accepts_older_container_formats() {
+        // A file written before the instruction set grew still loads: the
+        // format version is a floor, not an equality check.
+        let mut blob = encode(&sample());
+        blob[4..6].copy_from_slice(&(FORMAT_VERSION - 1).to_le_bytes());
+        let (header, decoded) = decode(&blob).unwrap();
+        assert_eq!(header.format_version, FORMAT_VERSION - 1);
+        assert_eq!(decoded, sample());
     }
 
     #[test]

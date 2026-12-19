@@ -3,7 +3,7 @@
 [![build](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![rust](https://img.shields.io/badge/rust-1.93%2B-orange)](https://github.com/JohnRichard4096/BrainFuckPP)
-[![version](https://img.shields.io/badge/version-1.0.0-informational)](https://github.com/JohnRichard4096/BrainFuckPP)
+[![version](https://img.shields.io/badge/version-1.1.0-informational)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![docs](https://img.shields.io/badge/docs-docs%2F-blueviolet)](docs/index.md)
 
 **Brainfuck++** — a superset of Brainfuck, the way C++ is a superset of C. Every
@@ -51,6 +51,13 @@ selection, and the two never interfere.
 | `*` | bridge | `tape[head] = R[i]` |
 | `:` | bridge | `R[i] = head` |
 | `!` | bridge | `head = R[i]` |
+| `%& %\| %~ %^ %< %>` | register | bitwise and / or / not / xor / shl / shr |
+| `%S` | trap | syscall: `R0` picks the call, `R2:R3` the block |
+| `%I %A %L %W` | bridge | wide addressing through a register pair |
+
+A `%` token is two characters and is never split: `%&` is one command, and a
+stray `%` is a compile error. Bitwise operations read the sibling register
+`R[rptr ^ 1]`, so `(R0, R1)` and `(R2, R3)` never overlap.
 
 Printing `A` by accumulating in a register instead of on the tape:
 
@@ -61,8 +68,14 @@ bfpp examples/registers.bf | xxd    # -> 00000000: 41
 The tape is only an I/O buffer there; the arithmetic happens on the vertical
 axis.
 
+Bitwise arithmetic needs no immediates — the second operand is a register:
+
+```sh
+bfpp -e '{{{{{{{{{{{{^{{{{{{{{{{v%&*.' | xxd   # 12 & 10 -> 0x08
+```
+
 Design rationale, including what was rejected and why, is in
-[docs/rfc.md](docs/rfc.md).
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 
@@ -75,7 +88,7 @@ Design rationale, including what was rejected and why, is in
 | [docs/bfppdbg.md](docs/bfppdbg.md) | the debugger REPL |
 | [docs/embedding.md](docs/embedding.md) | Rust library and C ABI, by example |
 | [docs/api.md](docs/api.md) | API reference: every type, field and function |
-| [docs/rfc.md](docs/rfc.md) | the register extension: rationale and decisions |
+| [CHANGELOG.md](CHANGELOG.md) | release history, and why each decision was made |
 
 ## Embedding
 

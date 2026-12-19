@@ -33,8 +33,11 @@ SOURCE SYNTAX:
     + - < > [ ] . ,        the eight commands, all aimed at the tape
     { } ^ v                register arithmetic and register selection
     @ * : !                the four bridges between tape and registers
+    %& %| %~ %^ %< %>      bitwise and / or / not / xor / shl / shr
+    %S                     syscall: R0 picks the call, R2:R3 the block
+    %I %A %L %W            wide addressing: indirect, address, load, store
     //                     comment to end of line, commands inside are ignored
-    anything else          ignored
+    anything else          ignored, except a stray '%'
 
     Source may span any number of lines.
 
@@ -43,12 +46,17 @@ SOURCE SYNTAX:
     selected register. @ * : ! move values and addresses across, and never move
     the selection themselves.
 
+    A '%' token is two characters and is never split: '%' with no selector after
+    it is a compile error. Bitwise operations read the sibling register
+    R[rptr ^ 1] and write R[rptr]; '%<' and '%>' take their count from the
+    sibling and give zero at 8 or more.
+
 NOTES:
     A file starting with the .bff magic is loaded as bytecode and checked
     against the current compiler version; anything else is compiled as source.
     The tape grows to the right on demand; moving left of cell 0 is an error.
-    Cells are 8-bit and wrap around. The addressable window is 0..=255: ':'
-    faults when the head is past 255, and '!' can only jump within that window.
+    Cells are 8-bit and wrap around. ':' and '!' address 0..=255; the wide forms
+    '%A' and '%I' address 0..=65535 through the register pair.
 
 EXAMPLES:
     bfpp examples/hello.bf
@@ -90,7 +98,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Cli::Run(args)) => match run(args) {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(code) => code,
             Err(msg) => {
                 eprintln!("bfpp: {msg}");
                 ExitCode::FAILURE
@@ -177,7 +185,7 @@ fn set_positional(slot: &mut Option<Source>, arg: String) -> Result<(), String> 
     Ok(())
 }
 
-fn run(args: Args) -> Result<(), String> {
+fn run(args: Args) -> Result<ExitCode, String> {
     let (bytes, program_stdin) = match &args.source {
         Source::Inline(code) => (code.as_bytes().to_vec(), true),
         Source::File(path) => {
@@ -201,7 +209,7 @@ fn run(args: Args) -> Result<(), String> {
         } else {
             print!("{}", disassemble(&code));
         }
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
 
     let mut vm = Vm::new(code, args.config);
@@ -220,7 +228,12 @@ fn run(args: Args) -> Result<(), String> {
     }
 
     output.flush().map_err(|e| e.to_string())?;
-    Ok(())
+
+    // `%S` number 0 hands the host a status; everything else is success.
+    Ok(match vm.exit_code() {
+        Some(status) => ExitCode::from(status),
+        None => ExitCode::SUCCESS,
+    })
 }
 
 /// Render the code with source symbols instead of mnemonics, one instruction

@@ -51,6 +51,9 @@ pub enum Error {
     /// `:` tried to store a tape address that does not fit in an 8-bit
     /// register. The addressable window is `0..=255`.
     AddressOverflow { head: usize },
+    /// `%A` tried to store a tape address that does not fit in a register
+    /// pair. The addressable window is `0..=65535`.
+    AddressOverflowWide { head: usize },
     /// `max_steps` was reached before the program halted.
     StepLimitExceeded(u64),
     /// An instruction's operand runs past the end of the code.
@@ -65,6 +68,14 @@ pub enum Error {
     NotRunning,
     /// The underlying reader or writer failed.
     Io(io::Error),
+    /// A `%` at this byte offset is not followed by a selector.
+    DanglingPrefix(usize),
+    /// The byte after `%` is not a selector.
+    BadSelector { offset: usize, selector: char },
+    /// `%S` was given a call number the host does not implement.
+    UnknownSyscall { number: u8 },
+    /// A syscall block or buffer would run past the tape's maximum size.
+    SyscallBlockOutOfRange { addr: usize },
 }
 
 impl fmt::Display for Error {
@@ -75,6 +86,9 @@ impl fmt::Display for Error {
             Error::PointerUnderflow => write!(f, "tape pointer moved left of cell 0"),
             Error::AddressOverflow { head } => {
                 write!(f, "head {head:#06x} does not fit in an 8-bit register")
+            }
+            Error::AddressOverflowWide { head } => {
+                write!(f, "head {head:#06x} does not fit in a 16-bit register pair")
             }
             Error::StepLimitExceeded(limit) => write!(f, "step limit of {limit} reached"),
             Error::TruncatedInstruction(offset) => {
@@ -91,6 +105,16 @@ impl fmt::Display for Error {
                 write!(f, "the program is not running; call reset or run first")
             }
             Error::Io(e) => write!(f, "i/o error: {e}"),
+            Error::DanglingPrefix(pos) => {
+                write!(f, "'%' at byte {pos} is not followed by a selector")
+            }
+            Error::BadSelector { offset, selector } => {
+                write!(f, "'%{selector}' at byte {offset} is not a selector")
+            }
+            Error::UnknownSyscall { number } => write!(f, "unknown syscall {number}"),
+            Error::SyscallBlockOutOfRange { addr } => {
+                write!(f, "syscall block at {addr:#06x} runs past the tape")
+            }
         }
     }
 }

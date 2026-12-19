@@ -57,6 +57,25 @@ impl Tape {
         self.ptr = target;
     }
 
+    /// Grow the tape so it holds at least `len` cells. Never shrinks.
+    pub fn ensure(&mut self, len: usize) {
+        if len > self.cells.len() {
+            self.cells.resize(len, 0);
+        }
+    }
+
+    /// Read the cell at an absolute index. Reads past the end are zero, which
+    /// is what an unwritten cell would hold anyway.
+    pub fn read_at(&self, index: usize) -> u8 {
+        self.cells.get(index).copied().unwrap_or(0)
+    }
+
+    /// Write the cell at an absolute index, growing the tape to fit.
+    pub fn write_at(&mut self, index: usize, value: u8) {
+        self.ensure(index + 1);
+        self.cells[index] = value;
+    }
+
     /// Pointer position.
     pub fn ptr(&self) -> usize {
         self.ptr
@@ -115,6 +134,27 @@ mod tests {
         tape.jump_to(3);
         assert_eq!(tape.ptr(), 3);
         assert!(tape.len() >= 201);
+    }
+
+    #[test]
+    fn absolute_access_grows_the_tape() {
+        let mut tape = Tape::new(2);
+        tape.write_at(9, 7);
+        assert_eq!(tape.read_at(9), 7);
+        assert!(tape.len() >= 10);
+        // Reading past the end is zero rather than a panic.
+        assert_eq!(tape.read_at(99), 0);
+        // The pointer never moved.
+        assert_eq!(tape.ptr(), 0);
+    }
+
+    #[test]
+    fn ensure_never_shrinks() {
+        let mut tape = Tape::new(8);
+        tape.ensure(3);
+        assert_eq!(tape.len(), 8);
+        tape.ensure(20);
+        assert_eq!(tape.len(), 20);
     }
 
     #[test]

@@ -442,3 +442,59 @@ fn bfppdbg_shows_the_register_file() {
     assert!(text.contains("R3"), "{text}");
     assert!(text.contains("rptr"), "{text}");
 }
+
+#[test]
+fn bitwise_tokens_compile_and_run() {
+    // 12 & 10 = 8, entirely on the register axis.
+    let out = bfpp()
+        .arg("-e")
+        .arg("{{{{{{{{{{{{^{{{{{{{{{{v%&*.")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, vec![8]);
+}
+
+#[test]
+fn wide_addressing_reaches_past_a_byte() {
+    // R0:R1 = 300, jump there, bump the cell, print it.
+    let mut src = "{".repeat(44);
+    src.push_str("^{v%I+.");
+    let out = bfpp().arg("-e").arg(&src).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, vec![1]);
+}
+
+#[test]
+fn syscall_exit_becomes_the_process_status() {
+    let out = bfpp().arg("-e").arg(">>+++%S").output().unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn syscall_write_emits_a_buffer() {
+    // "hi" at tape[16..18]; block at 0 with arg0 = 16, arg1 = 2; R0 = 2.
+    let mut program = ">".repeat(16);
+    program.push_str(&"+".repeat(b'h' as usize));
+    program.push('>');
+    program.push_str(&"+".repeat(b'i' as usize));
+    program.push_str(&"<".repeat(17));
+    program.push_str(">>");
+    program.push_str(&"+".repeat(16));
+    program.push_str(">>++");
+    program.push_str(&"{".repeat(2));
+    program.push_str("%S");
+
+    let out = bfpp().arg("-e").arg(&program).output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"hi");
+}
+
+#[test]
+fn a_stray_prefix_is_a_compile_error() {
+    let out = bfpp().arg("-e").arg("%").output().unwrap();
+    assert!(!out.status.success());
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(text.contains("selector"), "{text}");
+}

@@ -16,6 +16,13 @@ use crate::tape::Tape;
 /// How many orthogonal registers the machine has.
 pub const REGISTER_COUNT: u8 = 4;
 
+/// Largest tape the machine will grow to. A 16-bit address cannot reach past
+/// it, so growing further would only hide bugs.
+pub const MAX_TAPE: usize = 1 << 16;
+
+/// Bytes a syscall argument block occupies: status, then three 16-bit args.
+pub const SYSCALL_BLOCK_SIZE: usize = 8;
+
 /// Tunables for a run.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -59,6 +66,8 @@ pub struct Vm {
     regs: [u8; 4],
     /// Which register `{ } @ * : !` act on.
     rptr: u8,
+    /// Status handed to `%S` number 0, once the program has exited.
+    exit_code: Option<u8>,
 }
 
 impl Vm {
@@ -73,6 +82,7 @@ impl Vm {
             eof: false,
             regs: [0; 4],
             rptr: 0,
+            exit_code: None,
         }
     }
 
@@ -94,6 +104,27 @@ impl Vm {
     /// The selected register, `0..=3`.
     pub fn rptr(&self) -> u8 {
         self.rptr
+    }
+
+    /// The status the program passed to `%S` number 0, if it exited that way.
+    pub fn exit_code(&self) -> Option<u8> {
+        self.exit_code
+    }
+
+    /// The even-aligned register pair selected by `rptr`, little-endian.
+    ///
+    /// The pair is keyed on the even base, so `%I` and `%A` mean the same thing
+    /// whether `rptr` is 0 or 1, 2 or 3.
+    fn pair(&self) -> u16 {
+        let base = (self.rptr & !1) as usize;
+        u16::from_le_bytes([self.regs[base], self.regs[base | 1]])
+    }
+
+    fn set_pair(&mut self, value: u16) {
+        let base = (self.rptr & !1) as usize;
+        let bytes = value.to_le_bytes();
+        self.regs[base] = bytes[0];
+        self.regs[base | 1] = bytes[1];
     }
 
     /// The value the current instruction would act on: the tape cell when the
@@ -125,6 +156,7 @@ impl Vm {
         self.tape = Tape::new(self.config.tape_size);
         self.regs = [0; 4];
         self.rptr = 0;
+        self.exit_code = None;
     }
 
     /// Execute exactly one instruction.
@@ -264,6 +296,79 @@ impl Vm {
                 self.tape.jump_to(target);
                 self.pc += 1;
             }
+
+            Opcode::And => {
+                let sibling = self.regs[(self.rptr ^ 1) as usize];
+                self.regs[self.rptr as usize] &= sibling;
+                self.pc += 1;
+            }
+
+            Opcode::Or => {
+                let sibling = self.regs[(self.rptr ^ 1) as usize];
+                self.regs[self.rptr as usize] |= sibling;
+                self.pc += 1;
+            }
+
+            Opcode::Xor => {
+                let sibling = self.regs[(self.rptr ^ 1) as usize];
+                self.regs[self.rptr as usize] ^= sibling;
+                self.pc += 1;
+            }
+
+            Opcode::Not => {
+                self.regs[self.rptr as usize] = !self.regs[self.rptr as usize];
+                self.pc += 1;
+            }
+
+            Opcode::Shl => {
+                let count = self.regs[(self.rptr ^ 1) as usize];
+                let value = self.regs[self.rptr as usize];
+                // A count of 8 or more shifts every bit out. Wrapping modulo 8
+                // would make `shl 8` the identity, which is not a shift.
+                self.regs[self.rptr as usize] = if count >= 8 { 0 } else { value << count };
+                self.pc += 1;
+            }
+
+            Opcode::Shr => {
+                let count = self.regs[(self.rptr ^ 1) as usize];
+                let value = self.regs[self.rptr as usize];
+                self.regs[self.rptr as usize] = if count >= 8 { 0 } else { value >> count };
+                self.pc += 1;
+            }
+
+            Opcode::Indw => {
+                let target = self.pair() as usize;
+                self.tape.jump_to(target);
+                self.pc += 1;
+            }
+
+            Opcode::Addrw => {
+                let head = self.tape.ptr();
+                if head > u16::MAX as usize {
+                    return Err(self.fault(Error::AddressOverflowWide { head }));
+                }
+                self.set_pair(head as u16);
+                self.pc += 1;
+            }
+
+            Opcode::Loadw => {
+                let head = self.tape.ptr();
+                self.tape.ensure(head + 2);
+                let low = self.tape.read_at(head);
+                let high = self.tape.read_at(head + 1);
+                self.set_pair(u16::from_le_bytes([low, high]));
+                self.pc += 1;
+            }
+
+            Opcode::Storew => {
+                let head = self.tape.ptr();
+                let bytes = self.pair().to_le_bytes();
+                self.tape.write_at(head, bytes[0]);
+                self.tape.write_at(head + 1, bytes[1]);
+                self.pc += 1;
+            }
+
+            Opcode::Syscall => return self.syscall(input, output),
         }
 
         Ok(StepOutcome::Continue)
@@ -282,6 +387,91 @@ impl Vm {
     fn fault(&self, error: Error) -> Fault {
         Fault::capture(error, self.pc, &self.tape, self.regs, self.rptr, self.steps)
             .with_code(&self.code)
+    }
+
+    /// Run one `%S` trap. `R0` picks the call, `R2:R3` addresses the block.
+    ///
+    /// The block is eight bytes: a 16-bit status at `+0`, then three 16-bit
+    /// arguments at `+2`, `+4`, `+6`. The trap does not consult `rptr`, the way
+    /// a hardware trap uses fixed registers.
+    fn syscall<R: Read, W: Write>(
+        &mut self,
+        input: &mut R,
+        output: &mut W,
+    ) -> Result<StepOutcome, Fault> {
+        let number = self.regs[0];
+        let block = u16::from_le_bytes([self.regs[2], self.regs[3]]) as usize;
+
+        if block + SYSCALL_BLOCK_SIZE > MAX_TAPE {
+            return Err(self.fault(Error::SyscallBlockOutOfRange { addr: block }));
+        }
+        self.tape.ensure(block + SYSCALL_BLOCK_SIZE);
+
+        let arg0 =
+            self.tape.read_at(block + 2) as usize | ((self.tape.read_at(block + 3) as usize) << 8);
+        let arg1 =
+            self.tape.read_at(block + 4) as usize | ((self.tape.read_at(block + 5) as usize) << 8);
+
+        let status: u16 = match number {
+            // exit: arg0 is the status, and the machine stops here.
+            0 => {
+                self.exit_code = Some(arg0 as u8);
+                return Ok(StepOutcome::Halted);
+            }
+            // read: arg0 is the buffer, arg1 the length. Status is bytes read.
+            1 => {
+                if arg0 + arg1 > MAX_TAPE {
+                    return Err(self.fault(Error::SyscallBlockOutOfRange { addr: arg0 }));
+                }
+                let mut read = 0usize;
+                while read < arg1 {
+                    match read_one(input) {
+                        Ok(Some(byte)) => {
+                            self.tape.write_at(arg0 + read, byte);
+                            read += 1;
+                        }
+                        Ok(None) => {
+                            self.eof = true;
+                            break;
+                        }
+                        Err(e) => return Err(self.fault(Error::Io(e))),
+                    }
+                }
+                read as u16
+            }
+            // write: arg0 is the buffer, arg1 the length. Status is bytes sent.
+            2 => {
+                if arg0 + arg1 > MAX_TAPE {
+                    return Err(self.fault(Error::SyscallBlockOutOfRange { addr: arg0 }));
+                }
+                for offset in 0..arg1 {
+                    let byte = self.tape.read_at(arg0 + offset);
+                    if let Err(e) = output.write_all(&[byte]) {
+                        return Err(self.fault(Error::Io(e)));
+                    }
+                }
+                if let Err(e) = output.flush() {
+                    return Err(self.fault(Error::Io(e)));
+                }
+                arg1 as u16
+            }
+            // brk: arg0 is the new break. Status is the previous tape length.
+            3 => {
+                if arg0 > MAX_TAPE {
+                    return Err(self.fault(Error::SyscallBlockOutOfRange { addr: arg0 }));
+                }
+                let previous = self.tape.len();
+                self.tape.ensure(arg0);
+                previous as u16
+            }
+            other => return Err(self.fault(Error::UnknownSyscall { number: other })),
+        };
+
+        let bytes = status.to_le_bytes();
+        self.tape.write_at(block, bytes[0]);
+        self.tape.write_at(block + 1, bytes[1]);
+        self.pc += 1;
+        Ok(StepOutcome::Continue)
     }
 
     fn operand_u32(&self) -> Result<u32, Fault> {
@@ -343,6 +533,31 @@ mod tests {
         let mut stdin = Cursor::new(input.to_vec());
         vm.run(&mut stdin, &mut out).unwrap();
         (out, vm.steps())
+    }
+
+    fn run_vm(src: &str, input: &[u8]) -> (Vm, Vec<u8>) {
+        let code = crate::compile(src).unwrap();
+        let mut vm = Vm::new(code, Config::default());
+        let mut out = Vec::new();
+        let mut stdin = Cursor::new(input.to_vec());
+        vm.run(&mut stdin, &mut out).unwrap();
+        (vm, out)
+    }
+
+    fn regs_of(src: &str) -> [u8; 4] {
+        run_vm(src, b"").0.regs()
+    }
+
+    /// Load `R0..R3` with the given values, leaving `rptr` on `R3`.
+    fn load_regs(values: [usize; 4]) -> String {
+        let mut src = String::new();
+        for (i, value) in values.iter().enumerate() {
+            if i > 0 {
+                src.push('^');
+            }
+            src.push_str(&"{".repeat(*value));
+        }
+        src
     }
 
     #[test]
@@ -632,5 +847,134 @@ mod tests {
         vm.reset();
         assert_eq!(vm.regs(), [0; 4]);
         assert_eq!(vm.rptr(), 0);
+    }
+    #[test]
+    fn sibling_is_the_other_half_of_the_pair() {
+        // R0=12, R1=10, R2=15, R3=3, then xor each register with its sibling,
+        // walking back down from rptr=3.
+        let mut src = load_regs([12, 10, 15, 3]);
+        src.push_str("%^v%^v%^v%^");
+        assert_eq!(regs_of(&src), [10, 6, 3, 12]);
+    }
+
+    #[test]
+    fn shift_count_at_or_above_eight_yields_zero() {
+        // 129 = 0b1000_0001; shifting left by one drops the top bit.
+        // `load_regs` leaves rptr on R3, so one `^` returns to R0.
+        let mut src = load_regs([129, 1, 0, 0]);
+        src.push_str("^%<");
+        assert_eq!(regs_of(&src)[0], 2);
+
+        // A count of 8 shifts every bit out instead of wrapping to a no-op.
+        let mut src = load_regs([129, 8, 0, 0]);
+        src.push_str("^%<");
+        assert_eq!(regs_of(&src)[0], 0);
+
+        let mut src = load_regs([129, 8, 0, 0]);
+        src.push_str("^%>");
+        assert_eq!(regs_of(&src)[0], 0);
+
+        // A count of one still shifts normally.
+        let mut src = load_regs([129, 1, 0, 0]);
+        src.push_str("^%>");
+        assert_eq!(regs_of(&src)[0], 64);
+    }
+
+    #[test]
+    fn wide_address_reaches_past_255() {
+        // R0:R1 = 300 = 0x012C, then %I jumps there.
+        let mut src = load_regs([0x2C, 0x01, 0, 0]);
+        src.push_str("vv%I+");
+        let (vm, _) = run_vm(&src, b"");
+        assert_eq!(vm.tape().ptr(), 300);
+        assert_eq!(vm.tape().read_at(300), 1);
+    }
+
+    #[test]
+    fn loadw_and_storew_round_trip() {
+        // R0:R1 = 0x1234 goes to tape[0..2], then comes back.
+        // `load_regs` leaves rptr on R3; one `^` puts it on R0, whose even base
+        // makes the pair R0:R1.
+        let mut src = load_regs([0x34, 0x12, 0, 0]);
+        src.push_str("^%W");
+        // Wipe both halves of the pair, then read the word back.
+        src.push_str(&"}".repeat(0x34));
+        src.push('^');
+        src.push_str(&"}".repeat(0x12));
+        src.push('v');
+        src.push_str("%L");
+        assert_eq!(regs_of(&src), [0x34, 0x12, 0, 0]);
+    }
+
+    #[test]
+    fn syscall_write_emits_the_block() {
+        // "hi" at tape[16..18]; block at 0 with arg0=16, arg1=2; R0=2.
+        let mut src = ">".repeat(16);
+        src.push_str(&"+".repeat(b'h' as usize));
+        src.push('>');
+        src.push_str(&"+".repeat(b'i' as usize));
+        src.push_str(&"<".repeat(17));
+        src.push_str(">>");
+        src.push_str(&"+".repeat(16));
+        src.push_str(">>++");
+        src.push_str(&"{".repeat(2));
+        src.push_str("%S");
+        let (vm, out) = run_vm(&src, b"");
+        assert_eq!(out, b"hi");
+        // The status lands in the block.
+        assert_eq!(vm.tape().read_at(0), 2);
+    }
+
+    #[test]
+    fn syscall_read_fills_the_block() {
+        // Block at 0: arg0 = 8 (buffer), arg1 = 3 (length); R0 = 1.
+        let mut src = ">>".to_string();
+        src.push_str(&"+".repeat(8));
+        src.push_str(">>+++");
+        src.push('{');
+        src.push_str("%S");
+        let (vm, out) = run_vm(&src, b"xyz");
+        assert!(out.is_empty());
+        assert_eq!(vm.tape().read_at(8), b'x');
+        assert_eq!(vm.tape().read_at(10), b'z');
+        assert_eq!(vm.tape().read_at(0), 3);
+    }
+
+    #[test]
+    fn exit_syscall_records_the_status() {
+        // tape[2] = 3, R0 = 0 -> exit with status 3.
+        let mut src = ">>+++".to_string();
+        src.push_str("%S");
+        let (vm, out) = run_vm(&src, b"");
+        assert!(out.is_empty());
+        assert_eq!(vm.exit_code(), Some(3));
+    }
+
+    #[test]
+    fn unknown_syscall_faults_with_the_number() {
+        let src = format!("{}%S", "{".repeat(9));
+        let code = crate::compile(&src).unwrap();
+        let mut vm = Vm::new(code, Config::default());
+        let mut stdin = Cursor::new(Vec::new());
+        let err = vm.run(&mut stdin, &mut Vec::new()).unwrap_err();
+        assert!(matches!(err.error, Error::UnknownSyscall { number: 9 }));
+    }
+
+    #[test]
+    fn brk_returns_the_previous_tape_length() {
+        // Block at 0: arg0 = 40000 = 0x9C40, so tape[2] = 0x40, tape[3] = 0x9C.
+        // R0 = 3 selects brk.
+        let mut src = ">>".to_string();
+        src.push_str(&"+".repeat(0x40));
+        src.push('>');
+        src.push_str(&"+".repeat(0x9C));
+        src.push_str("<<<");
+        src.push_str(&"{".repeat(3));
+        src.push_str("%S");
+        let (vm, _) = run_vm(&src, b"");
+        // The default tape is 30000 cells, so that is the previous length.
+        assert_eq!(vm.tape().len(), 40000);
+        assert_eq!(vm.tape().read_at(0) as usize, 30000 & 0xFF);
+        assert_eq!(vm.tape().read_at(1) as usize, 30000 >> 8);
     }
 }

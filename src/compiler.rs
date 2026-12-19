@@ -9,6 +9,12 @@
 //! `{ } ^ v` only ever touch the register file, so a Brainfuck fragment keeps
 //! its meaning no matter where it is pasted. The four bridge instructions
 //! `@ * : !` are the only place the axes meet.
+//!
+//! `%` introduces a two-character token: the prefix plus one selector. `%&`
+//! is one command, not `%` followed by `&`, so the unit of independence is the
+//! token rather than the character. A `%` with no selector after it is a
+//! compile error — the first character in the language that can fail to
+//! compile instead of being ignored.
 
 use crate::Error;
 use crate::bytecode::{self, Opcode};
@@ -71,6 +77,9 @@ struct Compiler {
     pending_offset: usize,
     /// Source offset for each emitted instruction, parallel to `code`.
     spans: Vec<usize>,
+    /// The last bitwise instruction emitted, with the offset it starts at, so
+    /// the next one can fold against it. Cleared by any other emission.
+    last_bitwise: Option<(Opcode, usize)>,
 }
 
 impl Compiler {
@@ -81,6 +90,7 @@ impl Compiler {
             pending: Pending::None,
             pending_offset: 0,
             spans: Vec::new(),
+            last_bitwise: None,
         }
     }
 
@@ -150,6 +160,31 @@ impl Compiler {
                     let exit = self.code.len() as u32;
                     bytecode::patch(&mut self.code, frame.operand_pos, exit);
                 }
+                b'%' => {
+                    let selector = bytes.get(i + 1).copied().ok_or(Error::DanglingPrefix(i))?;
+                    let op = match selector {
+                        b'&' => Opcode::And,
+                        b'|' => Opcode::Or,
+                        b'~' => Opcode::Not,
+                        b'^' => Opcode::Xor,
+                        b'<' => Opcode::Shl,
+                        b'>' => Opcode::Shr,
+                        b'S' => Opcode::Syscall,
+                        b'I' => Opcode::Indw,
+                        b'A' => Opcode::Addrw,
+                        b'L' => Opcode::Loadw,
+                        b'W' => Opcode::Storew,
+                        other => {
+                            return Err(Error::BadSelector {
+                                offset: i,
+                                selector: other as char,
+                            });
+                        }
+                    };
+                    self.emit_bitwise(op, i);
+                    // The selector is part of the same token.
+                    i += 1;
+                }
                 _ => {}
             }
 
@@ -168,10 +203,44 @@ impl Compiler {
     }
 
     /// Emit an instruction and remember where in the source it came from.
+    ///
+    /// Any emission ends a bitwise fold run, which is what stops `%&^%&` from
+    /// collapsing: the `^` in the middle targets a different register.
     fn emit(&mut self, op: Opcode, operand: Option<u32>, source_offset: usize) -> usize {
+        self.last_bitwise = None;
+        self.emit_raw(op, operand, source_offset)
+    }
+
+    fn emit_raw(&mut self, op: Opcode, operand: Option<u32>, source_offset: usize) -> usize {
         let start = bytecode::emit(&mut self.code, op, operand);
         self.spans.push(source_offset);
         start
+    }
+
+    /// Emit a bitwise instruction, folding it against the previous one when the
+    /// algebra allows.
+    ///
+    /// `%^` and `%~` are self-inverse, so two of them cancel and both bytes
+    /// disappear. `%&` and `%|` are idempotent, so the second one is dropped.
+    /// Shifts obey no such law and always emit.
+    fn emit_bitwise(&mut self, op: Opcode, source_offset: usize) {
+        self.flush();
+        if let Some((last_op, start)) = self.last_bitwise
+            && last_op == op
+        {
+            match op {
+                Opcode::Xor | Opcode::Not => {
+                    self.code.truncate(start);
+                    self.spans.pop();
+                    self.last_bitwise = None;
+                    return;
+                }
+                Opcode::And | Opcode::Or => return,
+                _ => {}
+            }
+        }
+        let start = self.emit_raw(op, None, source_offset);
+        self.last_bitwise = Some((op, start));
     }
 
     /// Fold a command into the pending run, flushing first when the family
@@ -404,5 +473,91 @@ mod tests {
         let nested = ops("^{+++.*v}+++.");
         let tail = &nested[nested.len() - plain.len()..];
         assert_eq!(tail, &plain[..]);
+    }
+    #[test]
+    fn prefix_tokens_compile_to_single_bytes() {
+        let code = ops("%&%|%~%^%<%>%S%I%A%L%W");
+        assert_eq!(
+            &code[..11],
+            &[
+                Opcode::And as u8,
+                Opcode::Or as u8,
+                Opcode::Not as u8,
+                Opcode::Xor as u8,
+                Opcode::Shl as u8,
+                Opcode::Shr as u8,
+                Opcode::Syscall as u8,
+                Opcode::Indw as u8,
+                Opcode::Addrw as u8,
+                Opcode::Loadw as u8,
+                Opcode::Storew as u8,
+            ]
+        );
+        assert_eq!(code.len(), 12);
+    }
+
+    #[test]
+    fn bitwise_folding_follows_the_algebra() {
+        // Self-inverse: two of them are the identity, so only halt remains.
+        assert_eq!(ops("%^%^").len(), 1);
+        assert_eq!(ops("%~%~").len(), 1);
+        // Idempotent: the second one is dropped.
+        assert_eq!(ops("%&%&").len(), 2);
+        assert_eq!(ops("%|%|").len(), 2);
+        // Shifts obey no law.
+        assert_eq!(ops("%<%<").len(), 3);
+        assert_eq!(ops("%>%>").len(), 3);
+    }
+
+    #[test]
+    fn bitwise_folding_respects_focus_changes() {
+        // The `^` in the middle retargets the second `%&`, so they cannot merge.
+        let code = ops("%&^%&");
+        assert_eq!(code.len(), 4);
+        assert_eq!(code[0], Opcode::And as u8);
+        assert_eq!(code[1], Opcode::Up as u8);
+        assert_eq!(code[2], Opcode::And as u8);
+    }
+
+    #[test]
+    fn a_run_that_folds_away_does_not_block_folding() {
+        // `^^^^` compiles to nothing, so the two `%&` are still adjacent.
+        assert_eq!(ops("%&^^^^%&").len(), 2);
+        // `+-` nets to nothing for the same reason.
+        assert_eq!(ops("%^+-%^").len(), 1);
+    }
+
+    #[test]
+    fn dangling_prefix_is_a_compile_error() {
+        assert!(matches!(compile("%"), Err(Error::DanglingPrefix(0))));
+        assert!(matches!(compile("+%"), Err(Error::DanglingPrefix(1))));
+        assert!(matches!(
+            compile("%%"),
+            Err(Error::BadSelector {
+                offset: 0,
+                selector: '%'
+            })
+        ));
+        assert!(matches!(
+            compile("%x"),
+            Err(Error::BadSelector {
+                offset: 0,
+                selector: 'x'
+            })
+        ));
+    }
+
+    #[test]
+    fn prefix_inside_a_comment_is_ignored() {
+        // A comment swallows the line, so a stray `%` there is not an error.
+        assert_eq!(ops("// %& %S %\n+"), ops("+"));
+    }
+
+    #[test]
+    fn brainfuck_programs_are_unaffected_by_the_new_opcodes() {
+        // The superset promise: register noise around a program changes nothing.
+        let plain = ops("++++++++[>++++<-]>.");
+        let noisy = ops("^^vv++++++++[>++++<-]^^vv>.");
+        assert_eq!(plain, noisy);
     }
 }
