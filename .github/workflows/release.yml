@@ -142,32 +142,7 @@ jobs:
         if: matrix.target == 'universal-apple-darwin'
         shell: bash
         run: |
-          set -euo pipefail
-
-          for arch in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --locked --release --target "$arch"
-          done
-
-          out="target/universal-apple-darwin/release"
-          mkdir -p "$out"
-
-          for bin in bfpp bfppc bfppdbg; do
-            lipo -create \
-              "target/aarch64-apple-darwin/release/$bin" \
-              "target/x86_64-apple-darwin/release/$bin" \
-              -output "$out/$bin"
-            strip -x "$out/$bin"
-          done
-
-          for lib in libbfpp.dylib; do
-            if [ -f "target/aarch64-apple-darwin/release/$lib" ] && [ -f "target/x86_64-apple-darwin/release/$lib" ]; then
-              lipo -create \
-                "target/aarch64-apple-darwin/release/$lib" \
-                "target/x86_64-apple-darwin/release/$lib" \
-                -output "$out/$lib"
-              strip -x "$out/$lib" || true
-            fi
-          done
+          bash .github/scripts/build-universal.sh
 
       - name: Stage the archive
         shell: bash

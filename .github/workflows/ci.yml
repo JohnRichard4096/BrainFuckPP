@@ -45,6 +45,24 @@ jobs:
       - name: Doctests
         run: cargo test --locked --doc
 
+      # Avoid a second macOS allocation. PRs run native tests only.
+      - name: Build and stage universal macOS binaries
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          bash .github/scripts/build-universal.sh
+          bash .github/scripts/stage-ci.sh target/universal-apple-darwin/release
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        with:
+          name: bfpp-native-${{ runner.os }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
   # Formatting and lints. Blocking on purpose: the tree is warning-free.
 
   lint:
@@ -163,7 +181,7 @@ jobs:
             test -f "$f" || { echo "::error::missing $f"; exit 1; }
           done
 
-  # Native release binaries, downloadable from every green run.
+  # Linux and Windows artifacts. macOS reuses its test runner above.
 
   artifacts:
     if: ${{ !contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[ci skip]') && !contains(github.event.pull_request.title, '[skip ci]') && !contains(github.event.pull_request.title, '[ci skip]') }}
@@ -173,7 +191,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -188,27 +206,7 @@ jobs:
 
       - name: Stage
         shell: bash
-        run: |
-          set -euo pipefail
-          ext=""
-          case "${{ runner.os }}" in
-            Windows) ext=".exe" ;;
-          esac
-          stage="dist/bfpp-${GITHUB_SHA:0:7}-${{ runner.os }}"
-          mkdir -p "$stage/bin" "$stage/lib" "$stage/include" "$stage/docs" "$stage/examples"
-          for b in bfpp bfppc bfppdbg; do
-            cp "target/release/${b}${ext}" "$stage/bin/"
-          done
-          cp include/bfpp.h "$stage/include/"
-          cp README.md "$stage/"
-          cp docs/*.md "$stage/docs/"
-          cp -R examples/. "$stage/examples/"
-          find target/release -maxdepth 1 -type f \
-            \( -name 'libbfpp.so' -o -name 'libbfpp.dylib' \
-               -o -name 'bfpp.dll' -o -name 'bfpp.dll.lib' \) \
-            -exec cp {} "$stage/lib/" \;
-          tar -czf "dist/${stage#dist/}.tar.gz" -C dist "${stage#dist/}"
-          rm -rf "$stage"
+        run: bash .github/scripts/stage-ci.sh
 
       - uses: actions/upload-artifact@v4
         with:
