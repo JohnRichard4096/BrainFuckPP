@@ -5,7 +5,7 @@
 [![build](https://img.shields.io/badge/build-passing-brightgreen)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![rust](https://img.shields.io/badge/rust-1.93%2B-orange)](https://github.com/JohnRichard4096/BrainFuckPP)
-[![version](https://img.shields.io/badge/version-1.2.0-informational)](https://github.com/JohnRichard4096/BrainFuckPP)
+[![version](https://img.shields.io/badge/version-1.3.0-informational)](https://github.com/JohnRichard4096/BrainFuckPP)
 [![docs](https://img.shields.io/badge/docs-docs%2F-blueviolet)](docs/index.md)
 
 </div>
@@ -26,7 +26,7 @@ Repository: <https://github.com/JohnRichard4096/BrainFuckPP>
 | Binary    | Role                              |
 | --------- | --------------------------------- |
 | `bfpp`    | run source or a `.bff` file       |
-| `bfppc`   | compile source into a `.bff` file |
+| `bfppc`   | compile to `.bff` or bundle a standalone executable (`--native`) |
 | `bfppdbg` | interactive debugger              |
 
 ## Quick start

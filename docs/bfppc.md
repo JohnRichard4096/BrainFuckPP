@@ -6,6 +6,7 @@
 
 ```sh
 bfppc <INPUT.bf> [OUTPUT.bff]
+bfppc --native <INPUT.bf|INPUT.bff> [OUTPUT] [--runtime FILE]
 ```
 
 ## Options
@@ -17,6 +18,33 @@ bfppc <INPUT.bf> [OUTPUT.bff]
 | `--compat`            | Compile as plain Brainfuck: drop every bf++ token |
 | `-h, --help`          | Print help                                        |
 | `-V, --version`       | Print version                                     |
+
+## Standalone executables (Windows and Linux)
+
+`--native` bundles the interpreter and a complete `.bff`, not machine code
+for the program. Build both binaries with `cargo build --release` or install
+them together. Only the resulting executable is needed on the target machine.
+
+```sh
+bfppc --native hello.bf -o hello.exe       # Windows
+bfppc --native hello.bff -o hello          # Linux
+bfppc --native --runtime ./bfpp-linux hello.bf -o hello-linux
+```
+
+The default runtime is `bfpp` next to `bfppc`. For another target, supply a
+trusted, unpackaged runner from the same build with `--runtime`. Its platform
+and system library requirements apply. Set the execute bit after transferring
+from Windows to Linux. Signed executables and macOS are not supported here.
+
+The output must be a new file. By default the host replaces the input extension
+with `.exe` on Windows or removes it on Linux. Use `-o FILE` for stdin.
+`--compat` applies only to source; existing containers are validated and
+copied unchanged. The runner reads the container from itself before parsing
+CLI options, uses the default VM configuration and passes stdin, stdout and
+the exit status through. Runner flags such as `--help` are ignored.
+
+The file ends with the container length (little-endian u64) and `BFPPNAT1`.
+Do not strip, sign or append data after packaging.
 
 ## Compatibility mode
 

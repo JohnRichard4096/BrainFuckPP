@@ -91,6 +91,26 @@ struct Args {
 }
 
 fn main() -> ExitCode {
+    match bfpp::native::embedded() {
+        Ok(None) => run_cli(),
+        Ok(Some(blob)) => match format::decode(&blob)
+            .map_err(|e| e.to_string())
+            .and_then(|(_, code)| execute(code, Config::default(), true))
+        {
+            Ok(status) => status,
+            Err(err) => {
+                eprintln!("bfpp: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(err) => {
+            eprintln!("bfpp: cannot read embedded program: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_cli() -> ExitCode {
     match parse_args(env::args().collect()) {
         Ok(Cli::Help) => {
             print!("{USAGE}");
@@ -226,7 +246,11 @@ fn run(args: Args) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    let mut vm = Vm::new(code, args.config);
+    execute(code, args.config, program_stdin)
+}
+
+fn execute(code: Vec<u8>, config: Config, program_stdin: bool) -> Result<ExitCode, String> {
+    let mut vm = Vm::new(code, config);
 
     let stdin = io::stdin();
     let stdout = io::stdout();

@@ -46,6 +46,88 @@ fn example(name: &str) -> String {
     format!("{}/examples/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn standalone_source_uses_program_stdin_and_ignores_runner_flags() {
+    let src = temp_file("native.bf");
+    let exe = src.with_extension(std::env::consts::EXE_EXTENSION);
+    std::fs::write(&src, ",%S.").unwrap();
+    let pack = bfppc()
+        .args(["--native", "--compat", "-q"])
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert!(pack.status.success(), "{pack:?}");
+    assert!(pack.stderr.is_empty());
+    std::fs::remove_file(src).unwrap();
+    let mut child = Command::new(&exe)
+        .arg("--help")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"Z").unwrap();
+    let out = child.wait_with_output().unwrap();
+    std::fs::remove_file(exe).unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"Z");
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn standalone_bff_preserves_exit_code_and_checks_corruption() {
+    let input = temp_file("exit.bff");
+    let exe = input.with_extension(std::env::consts::EXE_EXTENSION);
+    let blob = bfpp::format::encode(&bfpp::compile(">>+++%S").unwrap());
+    std::fs::write(&input, &blob).unwrap();
+    let pack = bfppc()
+        .args(["--native", "--runtime", env!("CARGO_BIN_EXE_bfpp")])
+        .arg(&input)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(pack.status.success(), "{pack:?}");
+    std::fs::remove_file(input).unwrap();
+    assert_eq!(Command::new(&exe).output().unwrap().status.code(), Some(3));
+    let mut bytes = std::fs::read(&exe).unwrap();
+    let end = bytes.len() - 16;
+    assert_eq!(&bytes[end - blob.len()..end], blob);
+    bytes[end - 1] ^= 1;
+    std::fs::write(&exe, &bytes).unwrap();
+    assert!(!Command::new(&exe).output().unwrap().status.success());
+    bytes[end..end + 8].fill(0xff);
+    std::fs::write(&exe, &bytes).unwrap();
+    let out = Command::new(&exe).arg("--help").output().unwrap();
+    std::fs::remove_file(exe).unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid embedded"));
+}
+
+#[test]
+fn native_rejects_invalid_bff_and_never_overwrites_files() {
+    let bad = temp_file("broken.bff");
+    let output = temp_file("existing");
+    std::fs::write(&bad, b"not bytecode").unwrap();
+    let result = bfppc()
+        .arg("--native")
+        .arg(&bad)
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(!output.exists());
+    let result = bfppc()
+        .arg("--native")
+        .arg(example("hello.bf"))
+        .arg(&bad)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert_eq!(std::fs::read(&bad).unwrap(), b"not bytecode");
+    std::fs::remove_file(bad).unwrap();
+}
+
 #[test]
 fn hello_world_from_file() {
     let out = bfpp().arg(example("hello.bf")).output().unwrap();

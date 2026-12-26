@@ -25,6 +25,7 @@ pub mod debugger;
 pub mod fault;
 pub mod ffi;
 pub mod format;
+pub mod native;
 pub mod tape;
 pub mod vm;
 
